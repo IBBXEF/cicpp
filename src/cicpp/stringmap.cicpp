@@ -1,0 +1,31 @@
+
+#include "src/cicpp/clist.cicpp"
+
+type <mdat_t> stringMap {
+    specialize clist<mdat_t> as m_datlist
+    string_list keys;
+    m_datlist vlues;
+
+    fun void init() {
+        keys.init();
+        vlues.init();
+    }
+    fun void set(const char* key, mdat_t val) {
+        int i = string_list_find(keys, key);
+        if i < 0 {
+            i = keys.len();
+            keys.append(key);
+            vlues.append(val);
+        } else {
+            *vlues.ith_ref(i) = val;
+        }
+    }
+    fun mdat_t* get(const char* key) {
+        int i = string_list_find(keys, key);
+        if i < 0 {
+            return nullptr;
+        } else {
+            return vlues.ith_ref(i);
+        }
+    }
+}

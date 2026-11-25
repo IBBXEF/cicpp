@@ -18,12 +18,50 @@ struct string_list;
 #include <string.h>
 int string_list_find(string_list l, const char* str);
 struct toklist;
-toklist lex_string(const char* str);
 void pop_token_stack(int* cou, toklist* l, char* stack, int line, int column, const char* file);
 struct lexing_state;
 void lexing_step(int* cou, toklist* ret, char c, char* last_buffer, lexing_state* state, int line, int column, const char* file);
 toklist lex_string(const char* str);
 toklist lex_file(const char* path);
+#include <stdlib.h>
+#include <stdio.h>
+struct parsing_typlist;
+struct parsing_exprlist;
+struct parsing_instrlist;
+struct parsing_decllist;
+struct match_branches_list;
+struct type_constr_list;
+struct parsing_typ;
+struct parsing_expr;
+struct type_constr;
+struct parsing_decl;
+struct match_branch;
+struct parsing_instr;
+struct parsing_ast;
+#include <stdlib.h>
+#include <stdio.h>
+#include <math.h>
+void print_ident(FILE* fptr);
+void add_ident(int i);
+char* new_unique_name();
+struct strstrmap;
+struct c_typlist;
+struct switch_branch_list;
+struct c_decllist;
+struct c_instrlist;
+struct c_exprlist;
+struct c_typ;
+struct c_expr;
+struct c_decl;
+struct switch_branch;
+struct c_instr;
+void print_c_instr_to_file(FILE* fptr, c_instr* ist);
+struct c_ast;
+c_typ parsing_typ_to_c_typ(parsing_typ t, strstrmap* env);
+void parsing_instr_to_c_instr(parsing_instr ist, c_instrlist* outs, strstrmap* env);
+c_expr parsing_expr_to_c_expr(parsing_expr e, c_instrlist* outs, strstrmap* env);
+void parsing_decl_to_c_decl(parsing_decl t, c_decllist* outdecls, strstrmap* env);
+c_ast parsing_ast_to_c_ast(parsing_ast t);
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
@@ -443,6 +481,9 @@ struct token {
     case token::Typeof : {
       printf("typeof");
       break;}
+    case token::EndOfInput : {
+      printf("<EndOfInput>");
+      break;}
     default: {
       printf("kind:%d", (int)kind);
       break;}
@@ -801,7 +842,6 @@ struct clist {
 };
 #undef dat_t
 #undef clist
-toklist lex_string(const char* str);
 void pop_token_stack(int* cou, toklist* l, char* stack, int line, int column, const char* file){
   if (!(*(cou))) {
     return;
@@ -1235,7 +1275,7 @@ toklist lex_string(const char* str){
   int cou = 0;
   lexing_state state = (lexing_state){.kind=lexing_state::LEXING_IDENT_OR_INT};
   char* last_buffer = (char*)malloc(100);
-  int line = 0;
+  int line = 1;
   int column = 0;
   char c;
   c = *(str);
@@ -1281,6 +1321,2571 @@ toklist lex_file(const char* path){
   pop_token_stack(&(cou), &(ret), last_buffer, line, column, path);
   (ret).pop();
   free(last_buffer);
+  return ret;
+}
+#define dat_t parsing_typ*
+#define clist parsing_typlist
+struct clist {
+  struct _clist {
+    dat_t dat;
+    _clist* next;
+  };
+  _clist* l;
+  void push(dat_t dat){
+    _clist* n = (_clist*)malloc(sizeof(_clist));
+    (n)->dat = dat;
+    (n)->next = l;
+    l = n;
+  }
+  dat_t pop(){
+    dat_t ret = (l)->dat;
+    _clist* tmp = (l)->next;
+    free(l);
+    l = tmp;
+    return ret;
+  }
+  void del(){
+    while (l) {
+      pop();
+    }
+  }
+  int len(){
+    int ret = 0;
+    _clist* t;
+    t = l;
+    while (t) {
+      ret = (ret) + (1);
+      t = (t)->next;
+    }
+    return ret;
+  }
+  dat_t* ith_ref(int ind){
+    _clist* t = l;
+    int i = ind;
+    while ((i) > (0)) {
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      t = (t)->next;
+      i = (i) - (1);
+    }
+    if (!(t)) {
+      printf("out of range in list: index %d while len is %d\n", ind, len());
+      exit(-(1));
+    }
+    dat_t* ret = &((t)->dat);
+    return ret;
+  }
+  dat_t ith(int i){
+    return *(ith_ref(i));
+  }
+  void reverse(){
+    clist rev;
+    (rev).init();
+    while (l) {
+      (rev).push(pop());
+    }
+    l = (rev).l;
+  }
+  clist deepcopy(){
+    clist ret;
+    (ret).init();
+    int i = 0;
+    while ((i) < (len())) {
+      (ret).push(ith(((len()) - (i)) - (1)));
+      i = (i) + (1);
+    }
+    return ret;
+  }
+  clist tail(){
+    clist ret;
+    (ret).l = (l)->next;
+    return ret;
+  }
+  void append(dat_t dat){
+    if ((l) == (nullptr)) {
+      push(dat);
+    } else {
+      clist tmp = tail();
+      (tmp).append(dat);
+      (l)->next = (tmp).l;
+    }
+  }
+  void fuse(clist other){
+    if ((l) == (nullptr)) {
+      l = (other).l;
+    } else {
+      clist tmp = tail();
+      (tmp).fuse(other);
+      (l)->next = (tmp).l;
+    }
+  }
+  dat_t remove(int i){
+    if ((i) == (0)) {
+      return pop();
+    } else {
+      clist tmp = tail();
+      dat_t ret = (tmp).remove((i) - (1));
+      (l)->next = (tmp).l;
+      return ret;
+    }
+  }
+  void init(){
+    l = nullptr;
+  }
+};
+#undef dat_t
+#undef clist
+#define dat_t parsing_expr*
+#define clist parsing_exprlist
+struct clist {
+  struct _clist {
+    dat_t dat;
+    _clist* next;
+  };
+  _clist* l;
+  void push(dat_t dat){
+    _clist* n = (_clist*)malloc(sizeof(_clist));
+    (n)->dat = dat;
+    (n)->next = l;
+    l = n;
+  }
+  dat_t pop(){
+    dat_t ret = (l)->dat;
+    _clist* tmp = (l)->next;
+    free(l);
+    l = tmp;
+    return ret;
+  }
+  void del(){
+    while (l) {
+      pop();
+    }
+  }
+  int len(){
+    int ret = 0;
+    _clist* t;
+    t = l;
+    while (t) {
+      ret = (ret) + (1);
+      t = (t)->next;
+    }
+    return ret;
+  }
+  dat_t* ith_ref(int ind){
+    _clist* t = l;
+    int i = ind;
+    while ((i) > (0)) {
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      t = (t)->next;
+      i = (i) - (1);
+    }
+    if (!(t)) {
+      printf("out of range in list: index %d while len is %d\n", ind, len());
+      exit(-(1));
+    }
+    dat_t* ret = &((t)->dat);
+    return ret;
+  }
+  dat_t ith(int i){
+    return *(ith_ref(i));
+  }
+  void reverse(){
+    clist rev;
+    (rev).init();
+    while (l) {
+      (rev).push(pop());
+    }
+    l = (rev).l;
+  }
+  clist deepcopy(){
+    clist ret;
+    (ret).init();
+    int i = 0;
+    while ((i) < (len())) {
+      (ret).push(ith(((len()) - (i)) - (1)));
+      i = (i) + (1);
+    }
+    return ret;
+  }
+  clist tail(){
+    clist ret;
+    (ret).l = (l)->next;
+    return ret;
+  }
+  void append(dat_t dat){
+    if ((l) == (nullptr)) {
+      push(dat);
+    } else {
+      clist tmp = tail();
+      (tmp).append(dat);
+      (l)->next = (tmp).l;
+    }
+  }
+  void fuse(clist other){
+    if ((l) == (nullptr)) {
+      l = (other).l;
+    } else {
+      clist tmp = tail();
+      (tmp).fuse(other);
+      (l)->next = (tmp).l;
+    }
+  }
+  dat_t remove(int i){
+    if ((i) == (0)) {
+      return pop();
+    } else {
+      clist tmp = tail();
+      dat_t ret = (tmp).remove((i) - (1));
+      (l)->next = (tmp).l;
+      return ret;
+    }
+  }
+  void init(){
+    l = nullptr;
+  }
+};
+#undef dat_t
+#undef clist
+#define dat_t parsing_instr*
+#define clist parsing_instrlist
+struct clist {
+  struct _clist {
+    dat_t dat;
+    _clist* next;
+  };
+  _clist* l;
+  void push(dat_t dat){
+    _clist* n = (_clist*)malloc(sizeof(_clist));
+    (n)->dat = dat;
+    (n)->next = l;
+    l = n;
+  }
+  dat_t pop(){
+    dat_t ret = (l)->dat;
+    _clist* tmp = (l)->next;
+    free(l);
+    l = tmp;
+    return ret;
+  }
+  void del(){
+    while (l) {
+      pop();
+    }
+  }
+  int len(){
+    int ret = 0;
+    _clist* t;
+    t = l;
+    while (t) {
+      ret = (ret) + (1);
+      t = (t)->next;
+    }
+    return ret;
+  }
+  dat_t* ith_ref(int ind){
+    _clist* t = l;
+    int i = ind;
+    while ((i) > (0)) {
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      t = (t)->next;
+      i = (i) - (1);
+    }
+    if (!(t)) {
+      printf("out of range in list: index %d while len is %d\n", ind, len());
+      exit(-(1));
+    }
+    dat_t* ret = &((t)->dat);
+    return ret;
+  }
+  dat_t ith(int i){
+    return *(ith_ref(i));
+  }
+  void reverse(){
+    clist rev;
+    (rev).init();
+    while (l) {
+      (rev).push(pop());
+    }
+    l = (rev).l;
+  }
+  clist deepcopy(){
+    clist ret;
+    (ret).init();
+    int i = 0;
+    while ((i) < (len())) {
+      (ret).push(ith(((len()) - (i)) - (1)));
+      i = (i) + (1);
+    }
+    return ret;
+  }
+  clist tail(){
+    clist ret;
+    (ret).l = (l)->next;
+    return ret;
+  }
+  void append(dat_t dat){
+    if ((l) == (nullptr)) {
+      push(dat);
+    } else {
+      clist tmp = tail();
+      (tmp).append(dat);
+      (l)->next = (tmp).l;
+    }
+  }
+  void fuse(clist other){
+    if ((l) == (nullptr)) {
+      l = (other).l;
+    } else {
+      clist tmp = tail();
+      (tmp).fuse(other);
+      (l)->next = (tmp).l;
+    }
+  }
+  dat_t remove(int i){
+    if ((i) == (0)) {
+      return pop();
+    } else {
+      clist tmp = tail();
+      dat_t ret = (tmp).remove((i) - (1));
+      (l)->next = (tmp).l;
+      return ret;
+    }
+  }
+  void init(){
+    l = nullptr;
+  }
+};
+#undef dat_t
+#undef clist
+#define dat_t parsing_decl*
+#define clist parsing_decllist
+struct clist {
+  struct _clist {
+    dat_t dat;
+    _clist* next;
+  };
+  _clist* l;
+  void push(dat_t dat){
+    _clist* n = (_clist*)malloc(sizeof(_clist));
+    (n)->dat = dat;
+    (n)->next = l;
+    l = n;
+  }
+  dat_t pop(){
+    dat_t ret = (l)->dat;
+    _clist* tmp = (l)->next;
+    free(l);
+    l = tmp;
+    return ret;
+  }
+  void del(){
+    while (l) {
+      pop();
+    }
+  }
+  int len(){
+    int ret = 0;
+    _clist* t;
+    t = l;
+    while (t) {
+      ret = (ret) + (1);
+      t = (t)->next;
+    }
+    return ret;
+  }
+  dat_t* ith_ref(int ind){
+    _clist* t = l;
+    int i = ind;
+    while ((i) > (0)) {
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      t = (t)->next;
+      i = (i) - (1);
+    }
+    if (!(t)) {
+      printf("out of range in list: index %d while len is %d\n", ind, len());
+      exit(-(1));
+    }
+    dat_t* ret = &((t)->dat);
+    return ret;
+  }
+  dat_t ith(int i){
+    return *(ith_ref(i));
+  }
+  void reverse(){
+    clist rev;
+    (rev).init();
+    while (l) {
+      (rev).push(pop());
+    }
+    l = (rev).l;
+  }
+  clist deepcopy(){
+    clist ret;
+    (ret).init();
+    int i = 0;
+    while ((i) < (len())) {
+      (ret).push(ith(((len()) - (i)) - (1)));
+      i = (i) + (1);
+    }
+    return ret;
+  }
+  clist tail(){
+    clist ret;
+    (ret).l = (l)->next;
+    return ret;
+  }
+  void append(dat_t dat){
+    if ((l) == (nullptr)) {
+      push(dat);
+    } else {
+      clist tmp = tail();
+      (tmp).append(dat);
+      (l)->next = (tmp).l;
+    }
+  }
+  void fuse(clist other){
+    if ((l) == (nullptr)) {
+      l = (other).l;
+    } else {
+      clist tmp = tail();
+      (tmp).fuse(other);
+      (l)->next = (tmp).l;
+    }
+  }
+  dat_t remove(int i){
+    if ((i) == (0)) {
+      return pop();
+    } else {
+      clist tmp = tail();
+      dat_t ret = (tmp).remove((i) - (1));
+      (l)->next = (tmp).l;
+      return ret;
+    }
+  }
+  void init(){
+    l = nullptr;
+  }
+};
+#undef dat_t
+#undef clist
+#define dat_t match_branch*
+#define clist match_branches_list
+struct clist {
+  struct _clist {
+    dat_t dat;
+    _clist* next;
+  };
+  _clist* l;
+  void push(dat_t dat){
+    _clist* n = (_clist*)malloc(sizeof(_clist));
+    (n)->dat = dat;
+    (n)->next = l;
+    l = n;
+  }
+  dat_t pop(){
+    dat_t ret = (l)->dat;
+    _clist* tmp = (l)->next;
+    free(l);
+    l = tmp;
+    return ret;
+  }
+  void del(){
+    while (l) {
+      pop();
+    }
+  }
+  int len(){
+    int ret = 0;
+    _clist* t;
+    t = l;
+    while (t) {
+      ret = (ret) + (1);
+      t = (t)->next;
+    }
+    return ret;
+  }
+  dat_t* ith_ref(int ind){
+    _clist* t = l;
+    int i = ind;
+    while ((i) > (0)) {
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      t = (t)->next;
+      i = (i) - (1);
+    }
+    if (!(t)) {
+      printf("out of range in list: index %d while len is %d\n", ind, len());
+      exit(-(1));
+    }
+    dat_t* ret = &((t)->dat);
+    return ret;
+  }
+  dat_t ith(int i){
+    return *(ith_ref(i));
+  }
+  void reverse(){
+    clist rev;
+    (rev).init();
+    while (l) {
+      (rev).push(pop());
+    }
+    l = (rev).l;
+  }
+  clist deepcopy(){
+    clist ret;
+    (ret).init();
+    int i = 0;
+    while ((i) < (len())) {
+      (ret).push(ith(((len()) - (i)) - (1)));
+      i = (i) + (1);
+    }
+    return ret;
+  }
+  clist tail(){
+    clist ret;
+    (ret).l = (l)->next;
+    return ret;
+  }
+  void append(dat_t dat){
+    if ((l) == (nullptr)) {
+      push(dat);
+    } else {
+      clist tmp = tail();
+      (tmp).append(dat);
+      (l)->next = (tmp).l;
+    }
+  }
+  void fuse(clist other){
+    if ((l) == (nullptr)) {
+      l = (other).l;
+    } else {
+      clist tmp = tail();
+      (tmp).fuse(other);
+      (l)->next = (tmp).l;
+    }
+  }
+  dat_t remove(int i){
+    if ((i) == (0)) {
+      return pop();
+    } else {
+      clist tmp = tail();
+      dat_t ret = (tmp).remove((i) - (1));
+      (l)->next = (tmp).l;
+      return ret;
+    }
+  }
+  void init(){
+    l = nullptr;
+  }
+};
+#undef dat_t
+#undef clist
+#define dat_t type_constr*
+#define clist type_constr_list
+struct clist {
+  struct _clist {
+    dat_t dat;
+    _clist* next;
+  };
+  _clist* l;
+  void push(dat_t dat){
+    _clist* n = (_clist*)malloc(sizeof(_clist));
+    (n)->dat = dat;
+    (n)->next = l;
+    l = n;
+  }
+  dat_t pop(){
+    dat_t ret = (l)->dat;
+    _clist* tmp = (l)->next;
+    free(l);
+    l = tmp;
+    return ret;
+  }
+  void del(){
+    while (l) {
+      pop();
+    }
+  }
+  int len(){
+    int ret = 0;
+    _clist* t;
+    t = l;
+    while (t) {
+      ret = (ret) + (1);
+      t = (t)->next;
+    }
+    return ret;
+  }
+  dat_t* ith_ref(int ind){
+    _clist* t = l;
+    int i = ind;
+    while ((i) > (0)) {
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      t = (t)->next;
+      i = (i) - (1);
+    }
+    if (!(t)) {
+      printf("out of range in list: index %d while len is %d\n", ind, len());
+      exit(-(1));
+    }
+    dat_t* ret = &((t)->dat);
+    return ret;
+  }
+  dat_t ith(int i){
+    return *(ith_ref(i));
+  }
+  void reverse(){
+    clist rev;
+    (rev).init();
+    while (l) {
+      (rev).push(pop());
+    }
+    l = (rev).l;
+  }
+  clist deepcopy(){
+    clist ret;
+    (ret).init();
+    int i = 0;
+    while ((i) < (len())) {
+      (ret).push(ith(((len()) - (i)) - (1)));
+      i = (i) + (1);
+    }
+    return ret;
+  }
+  clist tail(){
+    clist ret;
+    (ret).l = (l)->next;
+    return ret;
+  }
+  void append(dat_t dat){
+    if ((l) == (nullptr)) {
+      push(dat);
+    } else {
+      clist tmp = tail();
+      (tmp).append(dat);
+      (l)->next = (tmp).l;
+    }
+  }
+  void fuse(clist other){
+    if ((l) == (nullptr)) {
+      l = (other).l;
+    } else {
+      clist tmp = tail();
+      (tmp).fuse(other);
+      (l)->next = (tmp).l;
+    }
+  }
+  dat_t remove(int i){
+    if ((i) == (0)) {
+      return pop();
+    } else {
+      clist tmp = tail();
+      dat_t ret = (tmp).remove((i) - (1));
+      (l)->next = (tmp).l;
+      return ret;
+    }
+  }
+  void init(){
+    l = nullptr;
+  }
+};
+#undef dat_t
+#undef clist
+struct parsing_typ {
+  enum { Tvoid, Tchar, Tbool, Tint, Tptr, Tfunptr, Tident, Tconst, Typeof } kind;
+  union {
+    struct {
+      parsing_typ* t;
+    } Tptr_dat;
+    struct {
+      parsing_typ* ret_t;
+      parsing_typlist args_t;
+    } Tfunptr_dat;
+    struct {
+      const char* name;
+    } Tident_dat;
+    struct {
+      parsing_typ* t;
+    } Tconst_dat;
+    struct {
+      parsing_expr* e;
+    } Typeof_dat;
+   } dat;
+};
+struct parsing_expr {
+  enum { Vint, Vstr, Ident, Binop, Unop, Field, Arrow, Array, Fcall, Typecast, IndConstr } kind;
+  union {
+    struct {
+      int i;
+    } Vint_dat;
+    struct {
+      const char* str;
+    } Vstr_dat;
+    struct {
+      const char* str;
+    } Ident_dat;
+    struct {
+      parsing_expr* e1;
+      binop op;
+      parsing_expr* e2;
+    } Binop_dat;
+    struct {
+      unop op;
+      parsing_expr* e;
+    } Unop_dat;
+    struct {
+      parsing_expr* e;
+      const char* field;
+    } Field_dat;
+    struct {
+      parsing_expr* e;
+      const char* field;
+    } Arrow_dat;
+    struct {
+      parsing_expr* arr;
+      parsing_expr* ind;
+    } Array_dat;
+    struct {
+      parsing_expr* func;
+      parsing_exprlist args;
+    } Fcall_dat;
+    struct {
+      parsing_expr* e;
+      parsing_typ t;
+    } Typecast_dat;
+    struct {
+      parsing_typ t;
+      const char* constr;
+      string_list args;
+    } IndConstr_dat;
+   } dat;
+};
+struct type_constr {
+  const char* name;
+  parsing_decllist fields;
+};
+struct parsing_decl {
+  enum { Var, Func, Type, Include_C, Static, Templated, Specialize } kind;
+  union {
+    struct {
+      parsing_typ t;
+      const char* name;
+      parsing_expr* vlue;
+    } Var_dat;
+    struct {
+      const char* name;
+      parsing_typ ret_t;
+      parsing_decllist args_decls;
+      parsing_instrlist instrs;
+    } Func_dat;
+    struct {
+      const char* name;
+      type_constr_list constrs;
+      parsing_decllist other_decls;
+    } Type_dat;
+    struct {
+      const char* file;
+    } Include_C_dat;
+    struct {
+      parsing_decl* d;
+    } Static_dat;
+    struct {
+      parsing_decl* d;
+      string_list param_names;
+      const char* name;
+    } Templated_dat;
+    struct {
+      const char* templated_t;
+      parsing_typlist params;
+      const char* newname;
+    } Specialize_dat;
+   } dat;
+};
+struct match_branch {
+  const char* matched_symb;
+  parsing_instrlist instrs;
+  string_list fields;
+};
+struct parsing_instr {
+  enum { Decl, Return, Set, If, While, Match, Fcall } kind;
+  union {
+    struct {
+      parsing_decl d;
+    } Decl_dat;
+    struct {
+      parsing_expr* e;
+    } Return_dat;
+    struct {
+      parsing_expr l;
+      parsing_expr r;
+    } Set_dat;
+    struct {
+      parsing_expr b;
+      parsing_instrlist truebrc;
+      parsing_instrlist falsebrc;
+    } If_dat;
+    struct {
+      parsing_expr b;
+      parsing_instrlist loop;
+    } While_dat;
+    struct {
+      parsing_typ t;
+      parsing_expr e;
+      match_branches_list branches;
+    } Match_dat;
+    struct {
+      parsing_expr call;
+    } Fcall_dat;
+   } dat;
+};
+struct parsing_ast {
+  parsing_decllist decls;
+};
+int ident_level = 0;
+void print_ident(FILE* fptr){
+  int i = ident_level;
+  while ((0) < (i)) {
+    fprintf(fptr, "    ");
+    i = (i) - (1);
+  }
+}
+void add_ident(int i){
+  ident_level = (ident_level) + (i);
+}
+int unique_name_count = 0;
+char* new_unique_name(){
+  char* ret = (char*)malloc(((9) + (log10((unique_name_count) + (1)))) + (1));
+  sprintf(ret, "_unique_%d", unique_name_count);
+  unique_name_count = (unique_name_count) + (1);
+  return ret;
+}
+#define mdat_t const char*
+#define stringMap strstrmap
+struct stringMap {
+  #define dat_t mdat_t
+  #define clist m_datlist
+  struct clist {
+    struct _clist {
+      dat_t dat;
+      _clist* next;
+    };
+    _clist* l;
+    void push(dat_t dat){
+      _clist* n = (_clist*)malloc(sizeof(_clist));
+      (n)->dat = dat;
+      (n)->next = l;
+      l = n;
+    }
+    dat_t pop(){
+      dat_t ret = (l)->dat;
+      _clist* tmp = (l)->next;
+      free(l);
+      l = tmp;
+      return ret;
+    }
+    void del(){
+      while (l) {
+        pop();
+      }
+    }
+    int len(){
+      int ret = 0;
+      _clist* t;
+      t = l;
+      while (t) {
+        ret = (ret) + (1);
+        t = (t)->next;
+      }
+      return ret;
+    }
+    dat_t* ith_ref(int ind){
+      _clist* t = l;
+      int i = ind;
+      while ((i) > (0)) {
+        if (!(t)) {
+          printf("out of range in list: index %d while len is %d\n", ind, len());
+          exit(-(1));
+        }
+        t = (t)->next;
+        i = (i) - (1);
+      }
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      dat_t* ret = &((t)->dat);
+      return ret;
+    }
+    dat_t ith(int i){
+      return *(ith_ref(i));
+    }
+    void reverse(){
+      clist rev;
+      (rev).init();
+      while (l) {
+        (rev).push(pop());
+      }
+      l = (rev).l;
+    }
+    clist deepcopy(){
+      clist ret;
+      (ret).init();
+      int i = 0;
+      while ((i) < (len())) {
+        (ret).push(ith(((len()) - (i)) - (1)));
+        i = (i) + (1);
+      }
+      return ret;
+    }
+    clist tail(){
+      clist ret;
+      (ret).l = (l)->next;
+      return ret;
+    }
+    void append(dat_t dat){
+      if ((l) == (nullptr)) {
+        push(dat);
+      } else {
+        clist tmp = tail();
+        (tmp).append(dat);
+        (l)->next = (tmp).l;
+      }
+    }
+    void fuse(clist other){
+      if ((l) == (nullptr)) {
+        l = (other).l;
+      } else {
+        clist tmp = tail();
+        (tmp).fuse(other);
+        (l)->next = (tmp).l;
+      }
+    }
+    dat_t remove(int i){
+      if ((i) == (0)) {
+        return pop();
+      } else {
+        clist tmp = tail();
+        dat_t ret = (tmp).remove((i) - (1));
+        (l)->next = (tmp).l;
+        return ret;
+      }
+    }
+    void init(){
+      l = nullptr;
+    }
+  };
+  #undef dat_t
+  #undef clist
+  string_list keys;
+  m_datlist vlues;
+  void init(){
+    (keys).init();
+    (vlues).init();
+  }
+  void set(const char* key, mdat_t val){
+    int i = string_list_find(keys, key);
+    if ((i) < (0)) {
+      i = (keys).len();
+      (keys).append(key);
+      (vlues).append(val);
+    } else
+    *((vlues).ith_ref(i)) = val;
+  }
+  mdat_t* get(const char* key){
+    int i = string_list_find(keys, key);
+    if ((i) < (0)) {
+      return nullptr;
+    } else
+    return (vlues).ith_ref(i);
+  }
+};
+#undef mdat_t
+#undef stringMap
+#define dat_t c_typ*
+#define clist c_typlist
+struct clist {
+  struct _clist {
+    dat_t dat;
+    _clist* next;
+  };
+  _clist* l;
+  void push(dat_t dat){
+    _clist* n = (_clist*)malloc(sizeof(_clist));
+    (n)->dat = dat;
+    (n)->next = l;
+    l = n;
+  }
+  dat_t pop(){
+    dat_t ret = (l)->dat;
+    _clist* tmp = (l)->next;
+    free(l);
+    l = tmp;
+    return ret;
+  }
+  void del(){
+    while (l) {
+      pop();
+    }
+  }
+  int len(){
+    int ret = 0;
+    _clist* t;
+    t = l;
+    while (t) {
+      ret = (ret) + (1);
+      t = (t)->next;
+    }
+    return ret;
+  }
+  dat_t* ith_ref(int ind){
+    _clist* t = l;
+    int i = ind;
+    while ((i) > (0)) {
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      t = (t)->next;
+      i = (i) - (1);
+    }
+    if (!(t)) {
+      printf("out of range in list: index %d while len is %d\n", ind, len());
+      exit(-(1));
+    }
+    dat_t* ret = &((t)->dat);
+    return ret;
+  }
+  dat_t ith(int i){
+    return *(ith_ref(i));
+  }
+  void reverse(){
+    clist rev;
+    (rev).init();
+    while (l) {
+      (rev).push(pop());
+    }
+    l = (rev).l;
+  }
+  clist deepcopy(){
+    clist ret;
+    (ret).init();
+    int i = 0;
+    while ((i) < (len())) {
+      (ret).push(ith(((len()) - (i)) - (1)));
+      i = (i) + (1);
+    }
+    return ret;
+  }
+  clist tail(){
+    clist ret;
+    (ret).l = (l)->next;
+    return ret;
+  }
+  void append(dat_t dat){
+    if ((l) == (nullptr)) {
+      push(dat);
+    } else {
+      clist tmp = tail();
+      (tmp).append(dat);
+      (l)->next = (tmp).l;
+    }
+  }
+  void fuse(clist other){
+    if ((l) == (nullptr)) {
+      l = (other).l;
+    } else {
+      clist tmp = tail();
+      (tmp).fuse(other);
+      (l)->next = (tmp).l;
+    }
+  }
+  dat_t remove(int i){
+    if ((i) == (0)) {
+      return pop();
+    } else {
+      clist tmp = tail();
+      dat_t ret = (tmp).remove((i) - (1));
+      (l)->next = (tmp).l;
+      return ret;
+    }
+  }
+  void init(){
+    l = nullptr;
+  }
+};
+#undef dat_t
+#undef clist
+#define dat_t switch_branch*
+#define clist switch_branch_list
+struct clist {
+  struct _clist {
+    dat_t dat;
+    _clist* next;
+  };
+  _clist* l;
+  void push(dat_t dat){
+    _clist* n = (_clist*)malloc(sizeof(_clist));
+    (n)->dat = dat;
+    (n)->next = l;
+    l = n;
+  }
+  dat_t pop(){
+    dat_t ret = (l)->dat;
+    _clist* tmp = (l)->next;
+    free(l);
+    l = tmp;
+    return ret;
+  }
+  void del(){
+    while (l) {
+      pop();
+    }
+  }
+  int len(){
+    int ret = 0;
+    _clist* t;
+    t = l;
+    while (t) {
+      ret = (ret) + (1);
+      t = (t)->next;
+    }
+    return ret;
+  }
+  dat_t* ith_ref(int ind){
+    _clist* t = l;
+    int i = ind;
+    while ((i) > (0)) {
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      t = (t)->next;
+      i = (i) - (1);
+    }
+    if (!(t)) {
+      printf("out of range in list: index %d while len is %d\n", ind, len());
+      exit(-(1));
+    }
+    dat_t* ret = &((t)->dat);
+    return ret;
+  }
+  dat_t ith(int i){
+    return *(ith_ref(i));
+  }
+  void reverse(){
+    clist rev;
+    (rev).init();
+    while (l) {
+      (rev).push(pop());
+    }
+    l = (rev).l;
+  }
+  clist deepcopy(){
+    clist ret;
+    (ret).init();
+    int i = 0;
+    while ((i) < (len())) {
+      (ret).push(ith(((len()) - (i)) - (1)));
+      i = (i) + (1);
+    }
+    return ret;
+  }
+  clist tail(){
+    clist ret;
+    (ret).l = (l)->next;
+    return ret;
+  }
+  void append(dat_t dat){
+    if ((l) == (nullptr)) {
+      push(dat);
+    } else {
+      clist tmp = tail();
+      (tmp).append(dat);
+      (l)->next = (tmp).l;
+    }
+  }
+  void fuse(clist other){
+    if ((l) == (nullptr)) {
+      l = (other).l;
+    } else {
+      clist tmp = tail();
+      (tmp).fuse(other);
+      (l)->next = (tmp).l;
+    }
+  }
+  dat_t remove(int i){
+    if ((i) == (0)) {
+      return pop();
+    } else {
+      clist tmp = tail();
+      dat_t ret = (tmp).remove((i) - (1));
+      (l)->next = (tmp).l;
+      return ret;
+    }
+  }
+  void init(){
+    l = nullptr;
+  }
+};
+#undef dat_t
+#undef clist
+#define dat_t c_decl*
+#define clist c_decllist
+struct clist {
+  struct _clist {
+    dat_t dat;
+    _clist* next;
+  };
+  _clist* l;
+  void push(dat_t dat){
+    _clist* n = (_clist*)malloc(sizeof(_clist));
+    (n)->dat = dat;
+    (n)->next = l;
+    l = n;
+  }
+  dat_t pop(){
+    dat_t ret = (l)->dat;
+    _clist* tmp = (l)->next;
+    free(l);
+    l = tmp;
+    return ret;
+  }
+  void del(){
+    while (l) {
+      pop();
+    }
+  }
+  int len(){
+    int ret = 0;
+    _clist* t;
+    t = l;
+    while (t) {
+      ret = (ret) + (1);
+      t = (t)->next;
+    }
+    return ret;
+  }
+  dat_t* ith_ref(int ind){
+    _clist* t = l;
+    int i = ind;
+    while ((i) > (0)) {
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      t = (t)->next;
+      i = (i) - (1);
+    }
+    if (!(t)) {
+      printf("out of range in list: index %d while len is %d\n", ind, len());
+      exit(-(1));
+    }
+    dat_t* ret = &((t)->dat);
+    return ret;
+  }
+  dat_t ith(int i){
+    return *(ith_ref(i));
+  }
+  void reverse(){
+    clist rev;
+    (rev).init();
+    while (l) {
+      (rev).push(pop());
+    }
+    l = (rev).l;
+  }
+  clist deepcopy(){
+    clist ret;
+    (ret).init();
+    int i = 0;
+    while ((i) < (len())) {
+      (ret).push(ith(((len()) - (i)) - (1)));
+      i = (i) + (1);
+    }
+    return ret;
+  }
+  clist tail(){
+    clist ret;
+    (ret).l = (l)->next;
+    return ret;
+  }
+  void append(dat_t dat){
+    if ((l) == (nullptr)) {
+      push(dat);
+    } else {
+      clist tmp = tail();
+      (tmp).append(dat);
+      (l)->next = (tmp).l;
+    }
+  }
+  void fuse(clist other){
+    if ((l) == (nullptr)) {
+      l = (other).l;
+    } else {
+      clist tmp = tail();
+      (tmp).fuse(other);
+      (l)->next = (tmp).l;
+    }
+  }
+  dat_t remove(int i){
+    if ((i) == (0)) {
+      return pop();
+    } else {
+      clist tmp = tail();
+      dat_t ret = (tmp).remove((i) - (1));
+      (l)->next = (tmp).l;
+      return ret;
+    }
+  }
+  void init(){
+    l = nullptr;
+  }
+};
+#undef dat_t
+#undef clist
+#define dat_t c_instr*
+#define clist c_instrlist
+struct clist {
+  struct _clist {
+    dat_t dat;
+    _clist* next;
+  };
+  _clist* l;
+  void push(dat_t dat){
+    _clist* n = (_clist*)malloc(sizeof(_clist));
+    (n)->dat = dat;
+    (n)->next = l;
+    l = n;
+  }
+  dat_t pop(){
+    dat_t ret = (l)->dat;
+    _clist* tmp = (l)->next;
+    free(l);
+    l = tmp;
+    return ret;
+  }
+  void del(){
+    while (l) {
+      pop();
+    }
+  }
+  int len(){
+    int ret = 0;
+    _clist* t;
+    t = l;
+    while (t) {
+      ret = (ret) + (1);
+      t = (t)->next;
+    }
+    return ret;
+  }
+  dat_t* ith_ref(int ind){
+    _clist* t = l;
+    int i = ind;
+    while ((i) > (0)) {
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      t = (t)->next;
+      i = (i) - (1);
+    }
+    if (!(t)) {
+      printf("out of range in list: index %d while len is %d\n", ind, len());
+      exit(-(1));
+    }
+    dat_t* ret = &((t)->dat);
+    return ret;
+  }
+  dat_t ith(int i){
+    return *(ith_ref(i));
+  }
+  void reverse(){
+    clist rev;
+    (rev).init();
+    while (l) {
+      (rev).push(pop());
+    }
+    l = (rev).l;
+  }
+  clist deepcopy(){
+    clist ret;
+    (ret).init();
+    int i = 0;
+    while ((i) < (len())) {
+      (ret).push(ith(((len()) - (i)) - (1)));
+      i = (i) + (1);
+    }
+    return ret;
+  }
+  clist tail(){
+    clist ret;
+    (ret).l = (l)->next;
+    return ret;
+  }
+  void append(dat_t dat){
+    if ((l) == (nullptr)) {
+      push(dat);
+    } else {
+      clist tmp = tail();
+      (tmp).append(dat);
+      (l)->next = (tmp).l;
+    }
+  }
+  void fuse(clist other){
+    if ((l) == (nullptr)) {
+      l = (other).l;
+    } else {
+      clist tmp = tail();
+      (tmp).fuse(other);
+      (l)->next = (tmp).l;
+    }
+  }
+  dat_t remove(int i){
+    if ((i) == (0)) {
+      return pop();
+    } else {
+      clist tmp = tail();
+      dat_t ret = (tmp).remove((i) - (1));
+      (l)->next = (tmp).l;
+      return ret;
+    }
+  }
+  void init(){
+    l = nullptr;
+  }
+};
+#undef dat_t
+#undef clist
+#define dat_t c_expr*
+#define clist c_exprlist
+struct clist {
+  struct _clist {
+    dat_t dat;
+    _clist* next;
+  };
+  _clist* l;
+  void push(dat_t dat){
+    _clist* n = (_clist*)malloc(sizeof(_clist));
+    (n)->dat = dat;
+    (n)->next = l;
+    l = n;
+  }
+  dat_t pop(){
+    dat_t ret = (l)->dat;
+    _clist* tmp = (l)->next;
+    free(l);
+    l = tmp;
+    return ret;
+  }
+  void del(){
+    while (l) {
+      pop();
+    }
+  }
+  int len(){
+    int ret = 0;
+    _clist* t;
+    t = l;
+    while (t) {
+      ret = (ret) + (1);
+      t = (t)->next;
+    }
+    return ret;
+  }
+  dat_t* ith_ref(int ind){
+    _clist* t = l;
+    int i = ind;
+    while ((i) > (0)) {
+      if (!(t)) {
+        printf("out of range in list: index %d while len is %d\n", ind, len());
+        exit(-(1));
+      }
+      t = (t)->next;
+      i = (i) - (1);
+    }
+    if (!(t)) {
+      printf("out of range in list: index %d while len is %d\n", ind, len());
+      exit(-(1));
+    }
+    dat_t* ret = &((t)->dat);
+    return ret;
+  }
+  dat_t ith(int i){
+    return *(ith_ref(i));
+  }
+  void reverse(){
+    clist rev;
+    (rev).init();
+    while (l) {
+      (rev).push(pop());
+    }
+    l = (rev).l;
+  }
+  clist deepcopy(){
+    clist ret;
+    (ret).init();
+    int i = 0;
+    while ((i) < (len())) {
+      (ret).push(ith(((len()) - (i)) - (1)));
+      i = (i) + (1);
+    }
+    return ret;
+  }
+  clist tail(){
+    clist ret;
+    (ret).l = (l)->next;
+    return ret;
+  }
+  void append(dat_t dat){
+    if ((l) == (nullptr)) {
+      push(dat);
+    } else {
+      clist tmp = tail();
+      (tmp).append(dat);
+      (l)->next = (tmp).l;
+    }
+  }
+  void fuse(clist other){
+    if ((l) == (nullptr)) {
+      l = (other).l;
+    } else {
+      clist tmp = tail();
+      (tmp).fuse(other);
+      (l)->next = (tmp).l;
+    }
+  }
+  dat_t remove(int i){
+    if ((i) == (0)) {
+      return pop();
+    } else {
+      clist tmp = tail();
+      dat_t ret = (tmp).remove((i) - (1));
+      (l)->next = (tmp).l;
+      return ret;
+    }
+  }
+  void init(){
+    l = nullptr;
+  }
+};
+#undef dat_t
+#undef clist
+struct c_typ {
+  enum { Tvoid, Tchar, Tbool, Tint, Tptr, Tfunptr, Tident } kind;
+  union {
+    struct {
+      c_typ* t;
+    } Tptr_dat;
+    struct {
+      c_typ* ret_t;
+      c_typlist args_t;
+    } Tfunptr_dat;
+    struct {
+      const char* name;
+    } Tident_dat;
+   } dat;
+  char* decl_to_string(const char* varname){
+    char* ret = nullptr;
+    auto _unique_15 = *(this);
+    switch (_unique_15.kind) {
+    case c_typ::Tvoid : {
+      ret = (char*)malloc((strlen(varname)) + (6));
+      sprintf(ret, "void %s", varname);
+      return ret;
+      break;}
+    case c_typ::Tchar : {
+      ret = (char*)malloc((strlen(varname)) + (6));
+      sprintf(ret, "char %s", varname);
+      return ret;
+      break;}
+    case c_typ::Tbool : {
+      ret = (char*)malloc((strlen(varname)) + (6));
+      sprintf(ret, "bool %s", varname);
+      return ret;
+      break;}
+    case c_typ::Tint : {
+      ret = (char*)malloc((strlen(varname)) + (5));
+      sprintf(ret, "int %s", varname);
+      return ret;
+      break;}
+    case c_typ::Tident : {
+      auto name = _unique_15.dat.Tident_dat.name;
+      ret = (char*)malloc(((strlen(name)) + (strlen(varname))) + (9));
+      sprintf(ret, "%s %s", name, varname);
+      return ret;
+      break;}
+    case c_typ::Tptr : {
+      auto t = _unique_15.dat.Tptr_dat.t;
+      char* tmp = (char*)malloc((strlen(varname)) + (2));
+      sprintf(tmp, "*%s", varname);
+      char* ret = (t)->decl_to_string(tmp);
+      free(tmp);
+      return ret;
+      break;}
+    case c_typ::Tfunptr : {
+      auto ret_t = _unique_15.dat.Tfunptr_dat.ret_t;
+      auto args_t = _unique_15.dat.Tfunptr_dat.args_t;
+      int totsize = 0;
+      char** tmp = (char**)malloc((args_t).len());
+      int i = 0;
+      while ((i) < ((args_t).len())) {
+        tmp[i] = ((args_t).ith(i))->decl_to_string("");
+        totsize = ((totsize) + (strlen(tmp[i]))) + (2);
+        i = (i) + (1);
+      }
+      char* argsdecl = (char*)malloc((((totsize) + (1)) + (3)) + (strlen(varname)));
+      sprintf(argsdecl, "(*%s)(", varname);
+      i = 0;
+      int offset = (strlen(varname)) + (4);
+      while ((i) < ((args_t).len())) {
+        strcpy((argsdecl) + (offset), tmp[i]);
+        offset = (offset) + (strlen(tmp[i]));
+        free(tmp[i]);
+        i = (i) + (1);
+      }
+      free(tmp);
+      argsdecl[offset] = 41;
+      argsdecl[(offset) + (1)] = 0;
+      ret = (ret_t)->decl_to_string(argsdecl);
+      free(argsdecl);
+      return ret;
+      break;}
+    default:
+      printf("error: no valid match branch at line %d of file %s", __LINE__, __FILE__);
+      exit(EXIT_FAILURE);
+    }
+  }
+};
+struct c_expr {
+  enum { Vint, Vstr, Ident, Binop, Unop, Field, Fcall, Typecast } kind;
+  union {
+    struct {
+      int i;
+    } Vint_dat;
+    struct {
+      const char* str;
+    } Vstr_dat;
+    struct {
+      const char* str;
+    } Ident_dat;
+    struct {
+      c_expr* e1;
+      binop op;
+      c_expr* e2;
+    } Binop_dat;
+    struct {
+      unop op;
+      c_expr* e;
+    } Unop_dat;
+    struct {
+      c_expr* e;
+      const char* field;
+    } Field_dat;
+    struct {
+      c_expr* func;
+      c_exprlist args;
+    } Fcall_dat;
+    struct {
+      c_expr* e;
+      c_typ t;
+    } Typecast_dat;
+   } dat;
+  void print_to_file(FILE* fptr){
+    auto _unique_16 = *(this);
+    switch (_unique_16.kind) {
+    case c_expr::Vint : {
+      auto i = _unique_16.dat.Vint_dat.i;
+      fprintf(fptr, "%d", i);
+      break;}
+    case c_expr::Vstr : {
+      auto str = _unique_16.dat.Vstr_dat.str;
+      fprintf(fptr, "\"%s\"", str);
+      break;}
+    case c_expr::Ident : {
+      auto str = _unique_16.dat.Ident_dat.str;
+      fprintf(fptr, "%s", str);
+      break;}
+    case c_expr::Binop : {
+      auto e1 = _unique_16.dat.Binop_dat.e1;
+      auto op = _unique_16.dat.Binop_dat.op;
+      auto e2 = _unique_16.dat.Binop_dat.e2;
+      fprintf(fptr, "(");
+      (e1)->print_to_file(fptr);
+      fprintf(fptr, ") ");
+      (op).fprint(fptr);
+      fprintf(fptr, " (");
+      (e2)->print_to_file(fptr);
+      fprintf(fptr, ")");
+      break;}
+    case c_expr::Unop : {
+      auto op = _unique_16.dat.Unop_dat.op;
+      auto e = _unique_16.dat.Unop_dat.e;
+      (op).fprint(fptr);
+      fprintf(fptr, "(");
+      (e)->print_to_file(fptr);
+      fprintf(fptr, ")");
+      break;}
+    case c_expr::Field : {
+      auto e = _unique_16.dat.Field_dat.e;
+      auto field = _unique_16.dat.Field_dat.field;
+      (e)->print_to_file(fptr);
+      fprintf(fptr, ".%s", field);
+      break;}
+    case c_expr::Fcall : {
+      auto func = _unique_16.dat.Fcall_dat.func;
+      auto args = _unique_16.dat.Fcall_dat.args;
+      (func)->print_to_file(fptr);
+      fprintf(fptr, "(");
+      int i = 0;
+      while ((i) < ((args).len())) {
+        if (i) {
+          fprintf(fptr, ", ");
+        }
+        ((args).ith(i))->print_to_file(fptr);
+        i = (i) + (1);
+      }
+      fprintf(fptr, ")");
+      break;}
+    case c_expr::Typecast : {
+      auto e = _unique_16.dat.Typecast_dat.e;
+      auto t = _unique_16.dat.Typecast_dat.t;
+      char* tmp = (t).decl_to_string("");
+      fprintf(fptr, "(%s)(", tmp);
+      free(tmp);
+      (e)->print_to_file(fptr);
+      fprintf(fptr, ")");
+      break;}
+    default:
+      printf("error: no valid match branch at line %d of file %s", __LINE__, __FILE__);
+      exit(EXIT_FAILURE);
+    }
+  }
+};
+struct c_decl {
+  enum { Var, Func, Struct, Enum, Union, Include_C } kind;
+  union {
+    struct {
+      c_typ t;
+      const char* name;
+      c_expr* vlue;
+    } Var_dat;
+    struct {
+      const char* name;
+      c_typ ret_t;
+      c_decllist args_decls;
+      c_instrlist instrs;
+    } Func_dat;
+    struct {
+      const char* name;
+      c_decllist inner_decls;
+    } Struct_dat;
+    struct {
+      const char* name;
+      string_list values;
+    } Enum_dat;
+    struct {
+      const char* name;
+      c_decllist inner_decls;
+    } Union_dat;
+    struct {
+      const char* file;
+    } Include_C_dat;
+   } dat;
+  void print_to_file(FILE* fptr, bool print_semicolon = true){
+    auto _unique_17 = *(this);
+    switch (_unique_17.kind) {
+    case c_decl::Include_C : {
+      auto file = _unique_17.dat.Include_C_dat.file;
+      break;}
+    case c_decl::Var : {
+      auto t = _unique_17.dat.Var_dat.t;
+      auto name = _unique_17.dat.Var_dat.name;
+      auto vlue = _unique_17.dat.Var_dat.vlue;
+      char* tmp = (t).decl_to_string(name);
+      if (vlue) {
+        fprintf(fptr, "%s = ", tmp);
+        (vlue)->print_to_file(fptr);
+      } else
+      fprintf(fptr, "%s", tmp);
+      if (print_semicolon) {
+        fprintf(fptr, ";\n");
+      }
+      free(tmp);
+      break;}
+    case c_decl::Func : {
+      auto name = _unique_17.dat.Func_dat.name;
+      auto ret_t = _unique_17.dat.Func_dat.ret_t;
+      auto args_decls = _unique_17.dat.Func_dat.args_decls;
+      auto instrs = _unique_17.dat.Func_dat.instrs;
+      (this)->print_prototype_to_file(fptr, false);
+      fprintf(fptr, "{\n");
+      add_ident(1);
+      int i = 0;
+      while ((i) < ((instrs).len())) {
+        print_c_instr_to_file(fptr, (instrs).ith(i));
+        i = (i) + (1);
+      }
+      add_ident(-(1));
+      fprintf(fptr, "}\n");
+      break;}
+    case c_decl::Struct : {
+      auto name = _unique_17.dat.Struct_dat.name;
+      auto inner_decls = _unique_17.dat.Struct_dat.inner_decls;
+      fprintf(fptr, "struct %s {\n", name);
+      int i = 0;
+      while ((i) < ((inner_decls).len())) {
+        fprintf(fptr, "   ");
+        ((inner_decls).ith(i))->print_to_file(fptr);
+        i = (i) + (1);
+      }
+      fprintf(fptr, "};\n");
+      break;}
+    case c_decl::Union : {
+      auto name = _unique_17.dat.Union_dat.name;
+      auto inner_decls = _unique_17.dat.Union_dat.inner_decls;
+      fprintf(fptr, "union %s {\n", name);
+      int i = 0;
+      while ((i) < ((inner_decls).len())) {
+        fprintf(fptr, "   ");
+        ((inner_decls).ith(i))->print_to_file(fptr);
+        i = (i) + (1);
+      }
+      fprintf(fptr, "};\n");
+      break;}
+    case c_decl::Enum : {
+      auto name = _unique_17.dat.Enum_dat.name;
+      auto values = _unique_17.dat.Enum_dat.values;
+      fprintf(fptr, "enum %s { ", name);
+      int i = 0;
+      while ((i) < ((values).len())) {
+        if (i) {
+          fprintf(fptr, ", ");
+        }
+        fprintf(fptr, "%s", (values).ith(i));
+        i = (i) + (1);
+      }
+      fprintf(fptr, " };\n");
+      break;}
+    default:
+      printf("error: no valid match branch at line %d of file %s", __LINE__, __FILE__);
+      exit(EXIT_FAILURE);
+    }
+  }
+  void print_prototype_to_file(FILE* fptr, bool print_semicolon = true){
+    auto _unique_18 = *(this);
+    switch (_unique_18.kind) {
+    case c_decl::Include_C : {
+      auto file = _unique_18.dat.Include_C_dat.file;
+      fprintf(fptr, "#include <%s>\n", file);
+      break;}
+    case c_decl::Var : {
+      auto t = _unique_18.dat.Var_dat.t;
+      auto name = _unique_18.dat.Var_dat.name;
+      auto vlue = _unique_18.dat.Var_dat.vlue;
+      break;}
+    case c_decl::Func : {
+      auto name = _unique_18.dat.Func_dat.name;
+      auto ret_t = _unique_18.dat.Func_dat.ret_t;
+      auto args_decls = _unique_18.dat.Func_dat.args_decls;
+      auto instrs = _unique_18.dat.Func_dat.instrs;
+      char* tmp = (ret_t).decl_to_string(name);
+      fprintf(fptr, "%s(", tmp);
+      free(tmp);
+      int i = 0;
+      while ((i) < ((args_decls).len())) {
+        if (i) {
+          fprintf(fptr, ", ");
+        }
+        ((args_decls).ith(i))->print_to_file(fptr, false);
+        i = (i) + (1);
+      }
+      fprintf(fptr, ")");
+      if (print_semicolon) {
+        fprintf(fptr, ";\n");
+      }
+      break;}
+    case c_decl::Struct : {
+      auto name = _unique_18.dat.Struct_dat.name;
+      auto inner_decls = _unique_18.dat.Struct_dat.inner_decls;
+      fprintf(fptr, "struct %s;\n", name);
+      break;}
+    case c_decl::Union : {
+      auto name = _unique_18.dat.Union_dat.name;
+      auto inner_decls = _unique_18.dat.Union_dat.inner_decls;
+      fprintf(fptr, "union %s;\n", name);
+      break;}
+    case c_decl::Enum : {
+      auto name = _unique_18.dat.Enum_dat.name;
+      auto values = _unique_18.dat.Enum_dat.values;
+      fprintf(fptr, "enum %s;\n", name);
+      break;}
+    default:
+      printf("error: no valid match branch at line %d of file %s", __LINE__, __FILE__);
+      exit(EXIT_FAILURE);
+    }
+  }
+};
+struct switch_branch {
+  const char* matched_val;
+  c_instrlist instrs;
+  void print_to_file(FILE* fptr){
+    print_ident(fptr);
+    fprintf(fptr, "case %s: {", matched_val);
+    add_ident(1);
+    int i = 0;
+    while ((i) < ((instrs).len())) {
+      print_c_instr_to_file(fptr, (instrs).ith(i));
+      i = (i) + (1);
+    }
+    add_ident(-(1));
+    print_ident(fptr);
+    fprintf(fptr, "}\n");
+  }
+};
+struct c_instr {
+  enum { Decl, Return, Set, If, While, Switch, Fcall } kind;
+  union {
+    struct {
+      c_decl d;
+    } Decl_dat;
+    struct {
+      c_expr* e;
+    } Return_dat;
+    struct {
+      c_expr l;
+      c_expr r;
+    } Set_dat;
+    struct {
+      c_expr b;
+      c_instrlist truebrc;
+      c_instrlist falsebrc;
+    } If_dat;
+    struct {
+      c_expr b;
+      c_instrlist loop;
+    } While_dat;
+    struct {
+      c_expr e;
+      switch_branch_list branches;
+    } Switch_dat;
+    struct {
+      c_expr call;
+    } Fcall_dat;
+   } dat;
+  void print_to_file(FILE* fptr, bool start_spaces = true){
+    if (start_spaces) {
+      print_ident(fptr);
+    }
+    auto _unique_19 = *(this);
+    switch (_unique_19.kind) {
+    case c_instr::Decl : {
+      auto d = _unique_19.dat.Decl_dat.d;
+      (d).print_to_file(fptr);
+      break;}
+    case c_instr::Return : {
+      auto e = _unique_19.dat.Return_dat.e;
+      fprintf(fptr, "return ");
+      if (e) {
+        (e)->print_to_file(fptr);
+      }
+      fprintf(fptr, ";\n");
+      break;}
+    case c_instr::Set : {
+      auto l = _unique_19.dat.Set_dat.l;
+      auto r = _unique_19.dat.Set_dat.r;
+      (l).print_to_file(fptr);
+      fprintf(fptr, " = ");
+      (r).print_to_file(fptr);
+      fprintf(fptr, ";\n");
+      break;}
+    case c_instr::If : {
+      auto b = _unique_19.dat.If_dat.b;
+      auto truebrc = _unique_19.dat.If_dat.truebrc;
+      auto falsebrc = _unique_19.dat.If_dat.falsebrc;
+      fprintf(fptr, "if (");
+      (b).print_to_file(fptr);
+      fprintf(fptr, ") {\n");
+      add_ident(1);
+      int i = 0;
+      while ((i) < ((truebrc).len())) {
+        ((truebrc).ith(i))->print_to_file(fptr);
+        i = (i) + (1);
+      }
+      add_ident(-(1));
+      print_ident(fptr);
+      if (((falsebrc).len()) == (1)) {
+        fprintf(fptr, "} else ");
+        ((falsebrc).ith(0))->print_to_file(fptr, false);
+      } else
+      if (((falsebrc).len()) > (1)) {
+        fprintf(fptr, "} else {\n");
+        add_ident(1);
+        i = 0;
+        while ((i) < ((falsebrc).len())) {
+          ((falsebrc).ith(i))->print_to_file(fptr);
+          i = (i) + (1);
+        }
+        add_ident(-(1));
+        print_ident(fptr);
+        fprintf(fptr, "}\n");
+      } else
+      fprintf(fptr, "}\n");
+      break;}
+    case c_instr::While : {
+      auto b = _unique_19.dat.While_dat.b;
+      auto loop = _unique_19.dat.While_dat.loop;
+      fprintf(fptr, "while (");
+      (b).print_to_file(fptr);
+      fprintf(fptr, ") {\n");
+      add_ident(1);
+      int i = 0;
+      while ((i) < ((loop).len())) {
+        ((loop).ith(i))->print_to_file(fptr);
+        i = (i) + (1);
+      }
+      add_ident(-(1));
+      print_ident(fptr);
+      fprintf(fptr, "}\n");
+      break;}
+    case c_instr::Fcall : {
+      auto call = _unique_19.dat.Fcall_dat.call;
+      (call).print_to_file(fptr);
+      fprintf(fptr, ";\n");
+      break;}
+    case c_instr::Switch : {
+      auto e = _unique_19.dat.Switch_dat.e;
+      auto branches = _unique_19.dat.Switch_dat.branches;
+      fprintf(fptr, "switch (");
+      (e).print_to_file(fptr);
+      fprintf(fptr, ") {\n");
+      add_ident(1);
+      int i = 0;
+      while ((i) < ((branches).len())) {
+        ((branches).ith(i))->print_to_file(fptr);
+        i = (i) + (1);
+      }
+      add_ident(-(1));
+      print_ident(fptr);
+      fprintf(fptr, "}\n");
+      break;}
+    default:
+      printf("error: no valid match branch at line %d of file %s", __LINE__, __FILE__);
+      exit(EXIT_FAILURE);
+    }
+  }
+};
+void print_c_instr_to_file(FILE* fptr, c_instr* ist){
+  (ist)->print_to_file(fptr);
+}
+struct c_ast {
+  c_decllist decls;
+  void print_to_file(FILE* fptr){
+    int i = 0;
+    while ((i) < ((decls).len())) {
+      ((decls).ith(i))->print_prototype_to_file(fptr);
+      i = (i) + (1);
+    }
+    i = 0;
+    while ((i) < ((decls).len())) {
+      ((decls).ith(i))->print_to_file(fptr);
+      i = (i) + (1);
+    }
+  }
+};
+c_typ parsing_typ_to_c_typ(parsing_typ t, strstrmap* env){
+  auto _unique_20 = t;
+  switch (_unique_20.kind) {
+  case parsing_typ::Tvoid : {
+    return (c_typ){.kind=c_typ::Tvoid};
+   break;}
+  case parsing_typ::Tchar : {
+    return (c_typ){.kind=c_typ::Tchar};
+   break;}
+  case parsing_typ::Tbool : {
+    return (c_typ){.kind=c_typ::Tbool};
+   break;}
+  case parsing_typ::Tint : {
+    return (c_typ){.kind=c_typ::Tint};
+   break;}
+  case parsing_typ::Tident : {
+   auto name = _unique_20.dat.Tident_dat.name;
+    return (c_typ){.kind=c_typ::Tident, .dat={.Tident_dat={.name=name}}};
+   break;}
+  case parsing_typ::Tptr : {
+   auto t = _unique_20.dat.Tptr_dat.t;
+    c_typ* t2 = (c_typ*)malloc(sizeof(c_typ));
+    *(t2) = parsing_typ_to_c_typ(*(t), env);
+    if (1) {
+      c_typ* t = t2;
+      return (c_typ){.kind=c_typ::Tptr, .dat={.Tptr_dat={.t=t}}};
+    }
+   break;}
+  case parsing_typ::Tfunptr : {
+   auto ret_t = _unique_20.dat.Tfunptr_dat.ret_t;
+   auto args_t = _unique_20.dat.Tfunptr_dat.args_t;
+    c_typ* fret_t = (c_typ*)malloc(sizeof(c_typ));
+    *(fret_t) = parsing_typ_to_c_typ(*(ret_t), env);
+    c_typlist fargs_t;
+    (fargs_t).init();
+    int i = 0;
+    while ((i) < ((args_t).len())) {
+      c_typ* tmp = (c_typ*)malloc(sizeof(c_typ));
+      *(tmp) = parsing_typ_to_c_typ(*((args_t).ith(i)), env);
+      (fargs_t).append(tmp);
+      i = (i) + (1);
+    }
+    if (1) {
+      c_typ* ret_t = fret_t;
+      c_typlist args_t = fargs_t;
+      return (c_typ){.kind=c_typ::Tfunptr, .dat={.Tfunptr_dat={.ret_t=ret_t, .args_t=args_t}}};
+    }
+   break;}
+  case parsing_typ::Typeof : {
+   auto e = _unique_20.dat.Typeof_dat.e;
+    printf("typeof unsupported\n");
+    exit(EXIT_FAILURE);
+   break;}
+  case parsing_typ::Tconst : {
+   auto t = _unique_20.dat.Tconst_dat.t;
+    return parsing_typ_to_c_typ(*(t), env);
+   break;}
+  default:
+   printf("error: no valid match branch at line %d of file %s", __LINE__, __FILE__);
+   exit(EXIT_FAILURE);
+  }
+}
+void parsing_instr_to_c_instr(parsing_instr ist, c_instrlist* outs, strstrmap* env){
+  auto _unique_21 = ist;
+  switch (_unique_21.kind) {
+  case parsing_instr::Decl : {
+   auto d = _unique_21.dat.Decl_dat.d;
+    auto _unique_22 = d;
+    switch (_unique_22.kind) {
+    case parsing_decl::Var : {
+      auto t = _unique_22.dat.Var_dat.t;
+      auto name = _unique_22.dat.Var_dat.name;
+      auto vlue = _unique_22.dat.Var_dat.vlue;
+      c_typ t2 = parsing_typ_to_c_typ(t, env);
+      c_expr* e2 = nullptr;
+      if (vlue) {
+        e2 = (c_expr*)malloc(sizeof(c_expr));
+        *(e2) = parsing_expr_to_c_expr(*(vlue), outs, env);
+      }
+      if (1) {
+        c_decl d;
+        c_typ t = t2;
+        c_expr* vlue = e2;
+        d = (c_decl){.kind=c_decl::Var, .dat={.Var_dat={.t=t, .name=name, .vlue=vlue}}};
+        c_instr* ist = (c_instr*)malloc(sizeof(c_instr));
+        *(ist) = (c_instr){.kind=c_instr::Decl, .dat={.Decl_dat={.d=d}}};
+        (outs)->append(ist);
+      }
+      break;}
+    default:
+      printf("error: no valid match branch at line %d of file %s", __LINE__, __FILE__);
+      exit(EXIT_FAILURE);
+    }
+   break;}
+  case parsing_instr::Set : {
+   auto l = _unique_21.dat.Set_dat.l;
+   auto r = _unique_21.dat.Set_dat.r;
+    c_expr l2 = parsing_expr_to_c_expr(l, outs, env);
+    c_expr r2 = parsing_expr_to_c_expr(r, outs, env);
+    c_instr* ist = (c_instr*)malloc(sizeof(c_instr));
+    (outs)->append(ist);
+    if (1) {
+      c_expr l = l2;
+      c_expr r = r2;
+      *(ist) = (c_instr){.kind=c_instr::Set, .dat={.Set_dat={.l=l, .r=r}}};
+    }
+   break;}
+  case parsing_instr::Return : {
+   auto e = _unique_21.dat.Return_dat.e;
+    c_expr* e2 = nullptr;
+    if (e) {
+      e2 = (c_expr*)malloc(sizeof(c_expr));
+      *(e2) = parsing_expr_to_c_expr(*(e), outs, env);
+    }
+    c_instr* ist = (c_instr*)malloc(sizeof(c_instr));
+    (outs)->append(ist);
+    if (1) {
+      c_expr* e = e2;
+      *(ist) = (c_instr){.kind=c_instr::Return, .dat={.Return_dat={.e=e}}};
+    }
+   break;}
+  case parsing_instr::If : {
+   auto b = _unique_21.dat.If_dat.b;
+   auto truebrc = _unique_21.dat.If_dat.truebrc;
+   auto falsebrc = _unique_21.dat.If_dat.falsebrc;
+    c_instrlist ctruebrc;
+    (ctruebrc).init();
+    int i = 0;
+    while ((i) < ((truebrc).len())) {
+      parsing_instr_to_c_instr(*((truebrc).ith(i)), &(ctruebrc), env);
+      i = (i) + (1);
+    }
+    c_instrlist cfalsebrc;
+    (cfalsebrc).init();
+    i = 0;
+    while ((i) < ((falsebrc).len())) {
+      parsing_instr_to_c_instr(*((falsebrc).ith(i)), &(cfalsebrc), env);
+      i = (i) + (1);
+    }
+    c_expr cb = parsing_expr_to_c_expr(b, outs, env);
+    if (1) {
+      c_expr b = cb;
+      c_instrlist truebrc = ctruebrc;
+      c_instrlist falsebrc = cfalsebrc;
+      c_instr* ist = (c_instr*)malloc(sizeof(c_instr));
+      *(ist) = (c_instr){.kind=c_instr::If, .dat={.If_dat={.b=b, .truebrc=truebrc, .falsebrc=falsebrc}}};
+      (outs)->append(ist);
+    }
+   break;}
+  case parsing_instr::While : {
+   auto b = _unique_21.dat.While_dat.b;
+   auto loop = _unique_21.dat.While_dat.loop;
+    c_instrlist cloop;
+    (cloop).init();
+    int i = 0;
+    while ((i) < ((loop).len())) {
+      parsing_instr_to_c_instr(*((loop).ith(i)), &(cloop), env);
+      i = (i) + (1);
+    }
+    c_expr cb = parsing_expr_to_c_expr(b, outs, env);
+    if (1) {
+      c_expr b = cb;
+      c_instrlist loop = cloop;
+      c_instr* ist = (c_instr*)malloc(sizeof(c_instr));
+      *(ist) = (c_instr){.kind=c_instr::While, .dat={.While_dat={.b=b, .loop=loop}}};
+      (outs)->append(ist);
+    }
+   break;}
+  case parsing_instr::Match : {
+   auto t = _unique_21.dat.Match_dat.t;
+   auto e = _unique_21.dat.Match_dat.e;
+   auto branches = _unique_21.dat.Match_dat.branches;
+    c_expr ce = parsing_expr_to_c_expr(e, outs, env);
+    switch_branch_list cbranches;
+    (cbranches).init();
+    printf("TODO: implement match translation\n");
+    if (1) {
+      c_expr e = ce;
+      switch_branch_list branches = cbranches;
+      c_instr* ist = (c_instr*)malloc(sizeof(c_instr));
+      *(ist) = (c_instr){.kind=c_instr::Switch, .dat={.Switch_dat={.e=e, .branches=branches}}};
+      (outs)->append(ist);
+    }
+   break;}
+  case parsing_instr::Fcall : {
+   auto call = _unique_21.dat.Fcall_dat.call;
+    c_expr ccall = parsing_expr_to_c_expr(call, outs, env);
+    if (1) {
+      c_expr call = ccall;
+      c_instr* ist = (c_instr*)malloc(sizeof(c_instr));
+      *(ist) = (c_instr){.kind=c_instr::Fcall, .dat={.Fcall_dat={.call=call}}};
+      (outs)->append(ist);
+    }
+   break;}
+  default:
+   printf("error: no valid match branch at line %d of file %s", __LINE__, __FILE__);
+   exit(EXIT_FAILURE);
+  }
+}
+c_expr parsing_expr_to_c_expr(parsing_expr e, c_instrlist* outs, strstrmap* env){
+  auto _unique_23 = e;
+  switch (_unique_23.kind) {
+  case parsing_expr::Vint : {
+   auto i = _unique_23.dat.Vint_dat.i;
+    return (c_expr){.kind=c_expr::Vint, .dat={.Vint_dat={.i=i}}};
+   break;}
+  case parsing_expr::Vstr : {
+   auto str = _unique_23.dat.Vstr_dat.str;
+    return (c_expr){.kind=c_expr::Vstr, .dat={.Vstr_dat={.str=str}}};
+   break;}
+  case parsing_expr::Ident : {
+   auto str = _unique_23.dat.Ident_dat.str;
+    return (c_expr){.kind=c_expr::Ident, .dat={.Ident_dat={.str=str}}};
+   break;}
+  case parsing_expr::Binop : {
+   auto e1 = _unique_23.dat.Binop_dat.e1;
+   auto op = _unique_23.dat.Binop_dat.op;
+   auto e2 = _unique_23.dat.Binop_dat.e2;
+    c_expr* v1 = (c_expr*)malloc(sizeof(c_expr));
+    c_expr* v2 = (c_expr*)malloc(sizeof(c_expr));
+    *(v1) = parsing_expr_to_c_expr(*(e1), outs, env);
+    *(v2) = parsing_expr_to_c_expr(*(e2), outs, env);
+    if (1) {
+      c_expr* e1 = v1;
+      c_expr* e2 = v2;
+      return (c_expr){.kind=c_expr::Binop, .dat={.Binop_dat={.e1=e1, .op=op, .e2=e2}}};
+    }
+   break;}
+  case parsing_expr::Unop : {
+   auto op = _unique_23.dat.Unop_dat.op;
+   auto e = _unique_23.dat.Unop_dat.e;
+    c_expr* v = (c_expr*)malloc(sizeof(c_expr));
+    *(v) = parsing_expr_to_c_expr(*(e), outs, env);
+    if (1) {
+      c_expr* e = v;
+      return (c_expr){.kind=c_expr::Unop, .dat={.Unop_dat={.op=op, .e=e}}};
+    }
+   break;}
+  case parsing_expr::Field : {
+   auto e = _unique_23.dat.Field_dat.e;
+   auto field = _unique_23.dat.Field_dat.field;
+    c_expr* v = (c_expr*)malloc(sizeof(c_expr));
+    *(v) = parsing_expr_to_c_expr(*(e), outs, env);
+    if (1) {
+      c_expr* e = v;
+      return (c_expr){.kind=c_expr::Field, .dat={.Field_dat={.e=e, .field=field}}};
+    }
+   break;}
+  case parsing_expr::Arrow : {
+   auto e = _unique_23.dat.Arrow_dat.e;
+   auto field = _unique_23.dat.Arrow_dat.field;
+    c_expr* v = (c_expr*)malloc(sizeof(c_expr));
+    *(v) = parsing_expr_to_c_expr(*(e), outs, env);
+    if (1) {
+      c_expr* e = v;
+      unop op = (unop){.kind=unop::Deref};
+      v = (c_expr*)malloc(sizeof(c_expr));
+      *(v) = (c_expr){.kind=c_expr::Unop, .dat={.Unop_dat={.op=op, .e=e}}};
+    }
+    if (1) {
+      c_expr* e = v;
+      return (c_expr){.kind=c_expr::Field, .dat={.Field_dat={.e=e, .field=field}}};
+    }
+   break;}
+  case parsing_expr::Array : {
+   auto arr = _unique_23.dat.Array_dat.arr;
+   auto ind = _unique_23.dat.Array_dat.ind;
+    c_expr* e1 = (c_expr*)malloc(sizeof(c_expr));
+    c_expr* e2 = (c_expr*)malloc(sizeof(c_expr));
+    *(e1) = parsing_expr_to_c_expr(*(arr), outs, env);
+    *(e2) = parsing_expr_to_c_expr(*(ind), outs, env);
+    c_expr* e = (c_expr*)malloc(sizeof(c_expr));
+    if (1) {
+      binop op = (binop){.kind=binop::Add};
+      *(e) = (c_expr){.kind=c_expr::Binop, .dat={.Binop_dat={.e1=e1, .op=op, .e2=e2}}};
+    }
+    unop op = (unop){.kind=unop::Deref};
+    return (c_expr){.kind=c_expr::Unop, .dat={.Unop_dat={.op=op, .e=e}}};
+   break;}
+  case parsing_expr::Fcall : {
+   auto func = _unique_23.dat.Fcall_dat.func;
+   auto args = _unique_23.dat.Fcall_dat.args;
+    c_expr* cfunc = (c_expr*)malloc(sizeof(c_expr));
+    *(cfunc) = parsing_expr_to_c_expr(*(func), outs, env);
+    c_exprlist cargs;
+    (cargs).init();
+    int i = 0;
+    while ((i) < ((args).len())) {
+      c_expr* tmp = (c_expr*)malloc(sizeof(c_expr));
+      *(tmp) = parsing_expr_to_c_expr(*((args).ith(i)), outs, env);
+      (cargs).append(tmp);
+      i = (i) + (1);
+    }
+    if (1) {
+      c_expr* func = cfunc;
+      c_exprlist args = cargs;
+      return (c_expr){.kind=c_expr::Fcall, .dat={.Fcall_dat={.func=func, .args=args}}};
+    }
+   break;}
+  case parsing_expr::Typecast : {
+   auto e = _unique_23.dat.Typecast_dat.e;
+   auto t = _unique_23.dat.Typecast_dat.t;
+    c_expr* ce = (c_expr*)malloc(sizeof(c_expr));
+    c_typ ct = parsing_typ_to_c_typ(t, env);
+    *(ce) = parsing_expr_to_c_expr(*(e), outs, env);
+    if (1) {
+      c_expr* e = ce;
+      c_typ t = ct;
+      return (c_expr){.kind=c_expr::Typecast, .dat={.Typecast_dat={.e=e, .t=t}}};
+    }
+   break;}
+  case parsing_expr::IndConstr : {
+   auto t = _unique_23.dat.IndConstr_dat.t;
+   auto constr = _unique_23.dat.IndConstr_dat.constr;
+   auto args = _unique_23.dat.IndConstr_dat.args;
+    if (!(outs)) {
+      printf("inductive constructor used in toplevel expression\n");
+      exit(EXIT_FAILURE);
+    }
+    char* str = new_unique_name();
+    c_typ ct = parsing_typ_to_c_typ(t, env);
+    printf("TODO: implement inductive constructor\n");
+    c_decl d;
+    if (1) {
+      c_typ t = ct;
+      char* name = str;
+      c_expr* vlue = nullptr;
+      d = (c_decl){.kind=c_decl::Var, .dat={.Var_dat={.t=t, .name=name, .vlue=vlue}}};
+    }
+    c_instr* ist = (c_instr*)malloc(sizeof(c_instr));
+    *(ist) = (c_instr){.kind=c_instr::Decl, .dat={.Decl_dat={.d=d}}};
+    (outs)->append(ist);
+    return (c_expr){.kind=c_expr::Ident, .dat={.Ident_dat={.str=str}}};
+   break;}
+  default:
+   printf("error: no valid match branch at line %d of file %s", __LINE__, __FILE__);
+   exit(EXIT_FAILURE);
+  }
+}
+void parsing_decl_to_c_decl(parsing_decl t, c_decllist* outdecls, strstrmap* env){
+  auto _unique_24 = t;
+  switch (_unique_24.kind) {
+  case parsing_decl::Var : {
+   auto t = _unique_24.dat.Var_dat.t;
+   auto name = _unique_24.dat.Var_dat.name;
+   auto vlue = _unique_24.dat.Var_dat.vlue;
+    c_typ ct = parsing_typ_to_c_typ(t, env);
+    c_expr* cvlue = nullptr;
+    if (vlue) {
+      cvlue = (c_expr*)malloc(sizeof(c_expr));
+      *(cvlue) = parsing_expr_to_c_expr(*(vlue), nullptr, env);
+    }
+    if (1) {
+      c_typ t = ct;
+      c_expr* vlue = cvlue;
+      c_decl* tmp = (c_decl*)malloc(sizeof(c_decl));
+      *(tmp) = (c_decl){.kind=c_decl::Var, .dat={.Var_dat={.t=t, .name=name, .vlue=vlue}}};
+      (outdecls)->append(tmp);
+    }
+   break;}
+  case parsing_decl::Func : {
+   auto name = _unique_24.dat.Func_dat.name;
+   auto ret_t = _unique_24.dat.Func_dat.ret_t;
+   auto args_decls = _unique_24.dat.Func_dat.args_decls;
+   auto instrs = _unique_24.dat.Func_dat.instrs;
+    c_typ fret_t = parsing_typ_to_c_typ(ret_t, env);
+    c_instrlist ist;
+    (ist).init();
+    int i = 0;
+    while ((i) < ((instrs).len())) {
+      parsing_instr_to_c_instr(*((instrs).ith(i)), &(ist), env);
+      i = (i) + (1);
+    }
+    c_decllist fargs_decls;
+    (fargs_decls).init();
+    i = 0;
+    while ((i) < ((args_decls).len())) {
+      parsing_decl_to_c_decl(*((args_decls).ith(i)), &(fargs_decls), env);
+      i = (i) + (1);
+    }
+    if (1) {
+      c_typ ret_t = fret_t;
+      c_decllist args_decls = fargs_decls;
+      c_instrlist instrs = ist;
+      c_decl* tmp = (c_decl*)malloc(sizeof(c_decl));
+      *(tmp) = (c_decl){.kind=c_decl::Func, .dat={.Func_dat={.name=name, .ret_t=ret_t, .args_decls=args_decls, .instrs=instrs}}};
+      (outdecls)->append(tmp);
+    }
+   break;}
+  case parsing_decl::Include_C : {
+   auto file = _unique_24.dat.Include_C_dat.file;
+    c_decl* tmp = (c_decl*)malloc(sizeof(c_decl));
+    *(tmp) = (c_decl){.kind=c_decl::Include_C, .dat={.Include_C_dat={.file=file}}};
+    (outdecls)->append(tmp);
+   break;}
+  case parsing_decl::Type : {
+   auto name = _unique_24.dat.Type_dat.name;
+   auto constrs = _unique_24.dat.Type_dat.constrs;
+   auto other_decls = _unique_24.dat.Type_dat.other_decls;
+    c_decllist struct_inner_decls;
+    (struct_inner_decls).init();
+    if ((((constrs).len()) != (1)) || (!(strcmp(((constrs).ith(0))->name, "_")))) {
+      string_list values;
+      (values).init();
+      int i = 0;
+      while ((i) < ((constrs).len())) {
+        char* tmp = (char*)malloc(((strlen(((constrs).ith(0))->name)) + (strlen(name))) + (2));
+        sprintf(tmp, "%s_%s", name, ((constrs).ith(0))->name);
+        (values).append(tmp);
+        i = (i) + (1);
+      }
+      char* kind_enum_name = (char*)malloc((strlen(name)) + (6));
+      sprintf(kind_enum_name, "%s_kind", name);
+      if (1) {
+        char* name = kind_enum_name;
+        c_decl* tmp = (c_decl*)malloc(sizeof(c_decl));
+        *(tmp) = (c_decl){.kind=c_decl::Enum, .dat={.Enum_dat={.name=name, .values=values}}};
+        (outdecls)->append(tmp);
+      }
+      c_typ t;
+      if (1) {
+        char* name = (char*)malloc((strlen(kind_enum_name)) + (6));
+        sprintf(name, "enum %s", kind_enum_name);
+        t = (c_typ){.kind=c_typ::Tident, .dat={.Tident_dat={.name=name}}};
+      }
+      if (1) {
+        char* name = "kind";
+        c_expr* vlue = nullptr;
+        c_decl* tmp = (c_decl*)malloc(sizeof(c_decl));
+        *(tmp) = (c_decl){.kind=c_decl::Var, .dat={.Var_dat={.t=t, .name=name, .vlue=vlue}}};
+        (struct_inner_decls).append(tmp);
+      }
+    }
+    int i = 0;
+    while ((i) < ((other_decls).len())) {
+      auto _unique_25 = *((other_decls).ith(i));
+      switch (_unique_25.kind) {
+      case parsing_decl::Static : {
+         auto d = _unique_25.dat.Static_dat.d;
+        parsing_decl_to_c_decl(*(d), outdecls, env);
+         break;}
+      default: {
+        parsing_decl_to_c_decl(*((other_decls).ith(i)), &(struct_inner_decls), env);
+         break;}
+      }
+      i = (i) + (1);
+    }
+    if (1) {
+      c_decllist inner_decls = struct_inner_decls;
+      c_decl* struct_decl = (c_decl*)malloc(sizeof(c_decl));
+      *(struct_decl) = (c_decl){.kind=c_decl::Struct, .dat={.Struct_dat={.name=name, .inner_decls=inner_decls}}};
+      (outdecls)->append(struct_decl);
+    }
+    printf("TODO: finish to implement\n");
+   break;}
+  case parsing_decl::Templated : {
+   break;}
+  case parsing_decl::Specialize : {
+    printf("TODO: implement specialize\n");
+   break;}
+  default:
+   printf("error: no valid match branch at line %d of file %s", __LINE__, __FILE__);
+   exit(EXIT_FAILURE);
+  }
+}
+c_ast parsing_ast_to_c_ast(parsing_ast t){
+  c_decllist outdecls;
+  strstrmap env;
+  (outdecls).init();
+  (env).init();
+  int i = 0;
+  while ((i) < (((t).decls).len())) {
+    parsing_decl_to_c_decl(*(((t).decls).ith(i)), &(outdecls), &(env));
+    i = (i) + (1);
+  }
+  c_ast ret;
+  (ret).decls = outdecls;
   return ret;
 }
 int string_list_thingy(string_list* l, char* str){

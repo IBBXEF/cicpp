@@ -177,6 +177,7 @@ type token {
         | Binop(op)    -> { op.print(); }
         | Unop(op)     -> { op.print(); }
         | Typeof       -> { printf("typeof"); }
+        | EndOfInput   -> { printf("<EndOfInput>"); }
         | _            -> { printf("kind:%d", kind as int); }
     }
 }
@@ -184,8 +185,6 @@ type token {
 #include "src/cicpp/clist.cicpp"
 
 specialize clist<token> as toklist
-
-fun toklist lex_string(const char* str);
 
 fun void pop_token_stack(int* cou, toklist* l, char* stack, int line, int column, const char* file) {
     if !*cou { return; }
@@ -495,7 +494,7 @@ fun toklist lex_string(const char* str) {
 
     char* last_buffer = malloc(100) as char*;
 
-    int line = 0;
+    int line = 1;
     int column = 0;
 
     char c;

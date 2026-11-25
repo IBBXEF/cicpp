@@ -1,0 +1,75 @@
+
+#include "src/cicpp/clist.cicpp"
+#include "src/cicpp/lexer.cicpp"
+
+#include_C "stdlib.h"
+#include_C "stdio.h"
+
+specialize clist<parsing_typ*> as parsing_typlist
+specialize clist<parsing_expr*> as parsing_exprlist
+specialize clist<parsing_instr*> as parsing_instrlist
+specialize clist<parsing_decl*> as parsing_decllist
+specialize clist<match_branch*> as match_branches_list
+specialize clist<type_constr*> as type_constr_list
+
+
+type parsing_typ {
+    Tvoid;
+    Tchar;
+    Tbool;
+    Tint;
+    Tptr { parsing_typ* t; };
+    Tfunptr { parsing_typ* ret_t; parsing_typlist args_t; };
+    Tident { const char* name; };
+    Tconst { parsing_typ* t; };
+    Typeof { parsing_expr* e; };
+}
+
+type parsing_expr {
+    Vint { int i; };
+    Vstr { const char* str; };
+    Ident { const char* str; };
+    Binop { parsing_expr* e1; binop op; parsing_expr* e2; };
+    Unop { unop op; parsing_expr* e; };
+    Field { parsing_expr* e; const char* field; };
+    Arrow { parsing_expr* e; const char* field; };
+    Array { parsing_expr* arr; parsing_expr* ind; };
+    Fcall { parsing_expr* func; parsing_exprlist args; };
+    Typecast { parsing_expr* e; parsing_typ t; };
+    IndConstr { parsing_typ t; const char* constr; string_list args; };
+}
+
+type type_constr {
+    const char* name;
+    parsing_decllist fields;
+}
+
+type parsing_decl {
+    Var {parsing_typ t; const char* name; parsing_expr* vlue; };
+    Func { const char* name; parsing_typ ret_t; parsing_decllist args_decls; parsing_instrlist instrs; };
+    Type { const char* name; type_constr_list constrs; parsing_decllist other_decls; };
+    Include_C { const char* file; };
+    Static { parsing_decl* d; };
+    Templated { parsing_decl* d; string_list param_names; const char* name; };
+    Specialize { const char* templated_t; parsing_typlist params; const char* newname; };
+}
+
+type match_branch {
+    const char* matched_symb;
+    parsing_instrlist instrs;
+    string_list fields;
+}
+
+type parsing_instr {
+    Decl { parsing_decl d; };
+    Return { parsing_expr* e; };
+    Set { parsing_expr l; parsing_expr r; };
+    If { parsing_expr b; parsing_instrlist truebrc; parsing_instrlist falsebrc; };
+    While { parsing_expr b; parsing_instrlist loop; };
+    Match { parsing_typ t; parsing_expr e; match_branches_list branches; };
+    Fcall { parsing_expr call; };
+}
+
+type parsing_ast {
+    parsing_decllist decls;
+}

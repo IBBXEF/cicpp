@@ -15,14 +15,15 @@ int main(int argc, char const *argv[])
     toklist toks = lex_file(argv[1]);
     
     parser_init();
-    ast a = parse(toks);
+    parsing_ast a = parse(toks);
 
     if (argc >= 4 && !strcmp(argv[argc-2], "-o")) {
         FILE* fptr = fopen(argv[argc-1], "w");
         if (!fptr) {
             printf("cannot open destination file\n");
         }
-        a.print_to_file(fptr);
+        c_ast ca = parsing_ast_to_c_ast(a);
+        ca.print_to_file(fptr);
     }
 
     return 0;

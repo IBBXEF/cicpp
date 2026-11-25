@@ -12,6 +12,10 @@ endif
 
 ifdef DEBUG
 GCC_ARGS = -Wall -Wpedantic -Wextra -g -std=c++20 -fsanitize=address
+else ifdef DEBUG1
+GCC_ARGS = -Wall -Wpedantic -Wextra -g -std=c++20
+else ifdef SHUTUP
+GCC_ARGS = -O3 -std=c++20
 else
 GCC_ARGS = -Wall -Wpedantic -Wextra -O3 -std=c++20
 endif
@@ -41,7 +45,7 @@ _build/test2/%.c: src/cicpp/%.cicpp test
 	mkdir -p _build/test2
 	./test $< -o $@
 
-build: $(SOURCE_FILES) $(SOURCE_FILES)
+build: $(SOURCE_FILES) $(SOURCE_CPP_FILES)
 	rm -fr _build/test
 	make $(TEMP_FILES)
 	g++ $(GCC_ARGS) -I_build/test -Isrc/cpp src/cpp/main.cpp -o _build/main
@@ -64,9 +68,10 @@ build_test: $(SOURCE_CPP_FILES)
 	g++ $(GCC_ARGS) -I_build/test2 -Isrc/cpp src/cpp/main.cpp -o _build/_test
 
 replacelib: $(TEMP_FILES)
+	cp _build/test/parser.c _build/parser.c
+	cp _build/test/parser.c _build/parsing_ast.c
 	cp _build/test/lexer.c _build/lexer.c
 	cp _build/test/clist.c _build/clist.c
-	cp _build/test/parser.c _build/parser.c
 	cp _build/test/anyptr.c _build/anyptr.c
 	cp _build/test/set.c _build/set.c
 

@@ -1,0 +1,692 @@
+
+#include "src/cicpp/clist.cicpp"
+#include "src/cicpp/lexer.cicpp"
+#include "src/cicpp/stringmap.cicpp"
+
+#include "src/cicpp/parsing_ast.cicpp"
+
+#include_C "stdlib.h"
+#include_C "stdio.h"
+#include_C "math.h"
+
+int ident_level = 0;
+fun void print_ident(FILE* fptr) {
+    int i = ident_level;
+    while 0 < i {
+        fprintf(fptr, "    ");
+        i = i - 1;
+    }
+}
+fun void add_ident(int i) {
+    ident_level = ident_level + i;
+}
+
+int unique_name_count = 0;
+fun char* new_unique_name() {
+    char* ret = malloc(9+log10(unique_name_count+1)+1) as char*;
+    sprintf(ret, "_unique_%d", unique_name_count);
+    unique_name_count = unique_name_count + 1;
+    return ret;
+}
+
+
+specialize stringMap<const char*> as strstrmap
+specialize clist<c_typ*> as c_typlist
+specialize clist<switch_branch*> as switch_branch_list
+specialize clist<c_decl*> as c_decllist
+specialize clist<c_instr*> as c_instrlist
+specialize clist<c_expr*> as c_exprlist
+
+type c_typ {
+    Tvoid;
+    Tchar;
+    Tbool;
+    Tint;
+    Tptr { c_typ* t; };
+    Tfunptr { c_typ* ret_t; c_typlist args_t; };
+    Tident { const char* name; };
+
+    fun char* decl_to_string(const char* varname) {
+        char* ret = nullptr;
+        match *this : c_typ with
+        | Tvoid -> { ret = malloc(strlen(varname)+6) as char*; sprintf(ret, "void %s", varname); return ret; }
+        | Tchar -> { ret = malloc(strlen(varname)+6) as char*; sprintf(ret, "char %s", varname); return ret; }
+        | Tbool -> { ret = malloc(strlen(varname)+6) as char*; sprintf(ret, "bool %s", varname); return ret; }
+        | Tint  -> { ret = malloc(strlen(varname)+5) as char*; sprintf(ret, "int %s", varname);  return ret; }
+        | Tident (name) -> {
+            ret = malloc(strlen(name)+strlen(varname)+9) as char*;
+            sprintf(ret, "%s %s", name, varname); 
+            return ret; }
+        | Tptr (t) -> {
+            char* tmp = malloc(strlen(varname)+2) as char*;
+            sprintf(tmp, "*%s", varname);
+            char* ret = t->decl_to_string(tmp);
+            free(tmp);
+            return ret; }
+        | Tfunptr (ret_t, args_t) -> {
+            int totsize = 0;
+            char** tmp = malloc(args_t.len()) as char**;
+            int i = 0;
+            while i < args_t.len() {
+                tmp[i] = args_t.ith(i)->decl_to_string("");
+                totsize = totsize + strlen(tmp[i]) + 2;
+                i = i + 1;
+            }
+            char* argsdecl = malloc(totsize + 1 + 3 + strlen(varname)) as char*;
+            sprintf(argsdecl, "(*%s)(", varname);
+            i = 0;
+            int offset = strlen(varname) + 4;
+            while i < args_t.len() {
+                strcpy(argsdecl + offset, tmp[i]);
+                offset = offset + strlen(tmp[i]);
+                free(tmp[i]);
+                i = i + 1;
+            }
+            free(tmp);
+            argsdecl[offset] = ')';
+            argsdecl[offset+1] = 0;
+            ret = ret_t->decl_to_string(argsdecl);
+            free(argsdecl);
+            return ret;
+        }
+    }
+}
+
+type c_expr {
+    Vint { int i; };
+    Vstr { const char* str; };
+    Ident { const char* str; };
+    Binop { c_expr* e1; binop op; c_expr* e2; };
+    Unop { unop op; c_expr* e; };
+    Field { c_expr* e; const char* field; };
+    Fcall { c_expr* func; c_exprlist args; };
+    Typecast { c_expr* e; c_typ t; };
+
+    fun void print_to_file(FILE* fptr) {
+        match *this : c_expr with
+        | Vint  (i)   -> { fprintf(fptr, "%d"    , i  ); }
+        | Vstr  (str) -> { fprintf(fptr, "\"%s\"", str); }
+        | Ident (str) -> { fprintf(fptr, "%s"    , str); }
+        | Binop (e1, op, e2) -> {
+            fprintf(fptr, "(");
+            e1->print_to_file(fptr);
+            fprintf(fptr, ") ");
+            op.fprint(fptr);
+            fprintf(fptr, " (");
+            e2->print_to_file(fptr);
+            fprintf(fptr, ")"); }
+        | Unop (op, e) -> {
+            op.fprint(fptr);
+            fprintf(fptr, "(");
+            e->print_to_file(fptr);
+            fprintf(fptr, ")"); }
+        | Field (e, field) -> {
+            e->print_to_file(fptr);
+            fprintf(fptr, ".%s", field); }
+        | Fcall (func, args) -> {
+            func->print_to_file(fptr);
+            fprintf(fptr, "(");
+            int i = 0;
+            while i < args.len() {
+                if i { fprintf(fptr, ", "); }
+                args.ith(i)->print_to_file(fptr);
+                i = i + 1;
+            }
+            fprintf(fptr, ")"); }
+        | Typecast (e, t) -> {
+            char* tmp = t.decl_to_string("");
+            fprintf(fptr, "(%s)(", tmp);
+            free(tmp);
+            e->print_to_file(fptr);
+            fprintf(fptr, ")"); }
+    }
+}
+
+type c_decl {
+    Var {c_typ t; const char* name; c_expr* vlue; };
+    Func { const char* name; c_typ ret_t; c_decllist args_decls; c_instrlist instrs; };
+    Struct { const char* name; c_decllist inner_decls; };
+    Enum { const char* name; string_list values; };
+    Union { const char* name; c_decllist inner_decls; };
+    Include_C { const char* file; };
+
+    fun void print_to_file(FILE* fptr, bool print_semicolon = true) {
+        match *this: c_decl with
+        | Include_C (file) -> {}
+        | Var (t, name, vlue) -> {
+            char* tmp = t.decl_to_string(name);
+            if vlue {
+                fprintf(fptr, "%s = ", tmp);
+                vlue->print_to_file(fptr);
+            } else { fprintf(fptr, "%s", tmp); }
+            if print_semicolon { fprintf(fptr, ";\n"); }
+            free(tmp); }
+        | Func (name, ret_t, args_decls, instrs) -> {
+            this->print_prototype_to_file(fptr, false);
+            fprintf(fptr, "{\n");
+            add_ident(1);
+            int i = 0;
+            while i < instrs.len() {
+                print_c_instr_to_file(fptr, instrs.ith(i));
+                i = i + 1;
+            }
+            add_ident(-1);
+            fprintf(fptr, "}\n"); }
+        | Struct (name, inner_decls) -> {
+            fprintf(fptr, "struct %s {\n", name);
+            int i = 0;
+            while i < inner_decls.len() {
+                fprintf(fptr, "   ");
+                inner_decls.ith(i)->print_to_file(fptr);
+                i = i + 1;
+            }
+            fprintf(fptr, "};\n"); }
+        | Union (name, inner_decls) -> {
+            fprintf(fptr, "union %s {\n", name);
+            int i = 0;
+            while i < inner_decls.len() {
+                fprintf(fptr, "   ");
+                inner_decls.ith(i)->print_to_file(fptr);
+                i = i + 1;
+            }
+            fprintf(fptr, "};\n"); }
+        
+        
+        | Enum (name, values) -> {
+            fprintf(fptr, "enum %s { ", name);
+            int i = 0;
+            while i < values.len() {
+                if i { fprintf(fptr, ", "); }
+                fprintf(fptr, "%s", values.ith(i));
+                i = i + 1;
+            }
+            fprintf(fptr, " };\n"); }
+        
+    }
+    fun void print_prototype_to_file(FILE* fptr, bool print_semicolon = true) {
+        match *this: c_decl with
+        | Include_C (file) -> { fprintf(fptr, "#include <%s>\n", file); }
+        | Var (t, name, vlue) -> {}
+        | Func (name, ret_t, args_decls, instrs) -> {
+            char* tmp = ret_t.decl_to_string(name);
+            fprintf(fptr, "%s(", tmp);
+            free(tmp);
+            int i = 0;
+            while i < args_decls.len() {
+                if i { fprintf(fptr, ", "); }
+                args_decls.ith(i)->print_to_file(fptr, false);
+                i = i + 1;
+            }
+            fprintf(fptr, ")");
+            if print_semicolon { fprintf(fptr, ";\n"); } }
+        | Struct (name, inner_decls) -> { fprintf(fptr, "struct %s;\n", name); }
+        | Union (name, inner_decls) -> { fprintf(fptr, "union %s;\n", name); }
+        | Enum (name, values) -> { fprintf(fptr, "enum %s;\n", name); }
+    }
+}
+
+type switch_branch {
+    const char* matched_val;
+    c_instrlist instrs;
+
+    fun void print_to_file(FILE* fptr) {
+        print_ident(fptr);
+        fprintf(fptr, "case %s: {", matched_val);
+        add_ident(1);
+        int i = 0;
+        while i < instrs.len() {
+            print_c_instr_to_file(fptr, instrs.ith(i));
+            i = i + 1;
+        }
+        add_ident(-1);
+        print_ident(fptr);
+        fprintf(fptr, "}\n");
+    }
+}
+
+type c_instr {
+    Decl { c_decl d; };
+    Return { c_expr* e; };
+    Set { c_expr l; c_expr r; };
+    If { c_expr b; c_instrlist truebrc; c_instrlist falsebrc; };
+    While { c_expr b; c_instrlist loop; };
+    Switch { c_expr e; switch_branch_list branches; };
+    Fcall { c_expr call; };
+
+    fun void print_to_file(FILE* fptr, bool start_spaces = true) {
+        if start_spaces { print_ident(fptr); }
+        match *this : c_instr with
+        | Decl (d) -> { d.print_to_file(fptr); }
+        | Return (e) -> {
+            fprintf(fptr, "return ");
+            if e { e->print_to_file(fptr); }
+            fprintf(fptr, ";\n"); }
+        | Set (l, r) -> {
+            l.print_to_file(fptr);
+            fprintf(fptr, " = ");
+            r.print_to_file(fptr);
+            fprintf(fptr, ";\n"); }
+        | If (b, truebrc, falsebrc) -> {
+            fprintf(fptr, "if (");
+            b.print_to_file(fptr);
+            fprintf(fptr, ") {\n");
+            add_ident(1);
+            int i = 0;
+            while i < truebrc.len() {
+                truebrc.ith(i)->print_to_file(fptr);
+                i = i + 1;
+            }
+            add_ident(-1);
+            print_ident(fptr);
+            if falsebrc.len() == 1 {
+                fprintf(fptr, "} else ");
+                falsebrc.ith(0)->print_to_file(fptr, false);
+            } elif falsebrc.len() > 1 {
+                fprintf(fptr, "} else {\n");
+                add_ident(1);
+                i = 0;
+                while i < falsebrc.len() {
+                    falsebrc.ith(i)->print_to_file(fptr);
+                    i = i + 1;
+                }
+                add_ident(-1);
+                print_ident(fptr);
+                fprintf(fptr, "}\n");
+            } else { fprintf(fptr, "}\n"); } }
+        | While (b, loop) -> {
+            fprintf(fptr, "while (");
+            b.print_to_file(fptr);
+            fprintf(fptr, ") {\n");
+            add_ident(1);
+            int i = 0;
+            while i < loop.len() {
+                loop.ith(i)->print_to_file(fptr);
+                i = i + 1;
+            }
+            add_ident(-1);
+            print_ident(fptr);
+            fprintf(fptr, "}\n"); }
+        | Fcall (call) -> { call.print_to_file(fptr); fprintf(fptr, ";\n"); }
+        | Switch (e, branches) -> {
+            fprintf(fptr, "switch (");
+            e.print_to_file(fptr);
+            fprintf(fptr, ") {\n");
+            add_ident(1);
+            int i = 0;
+            while i < branches.len() {
+                branches.ith(i)->print_to_file(fptr);
+                i = i + 1;
+            }
+            add_ident(-1);
+            print_ident(fptr);
+            fprintf(fptr, "}\n"); }
+    }
+}
+
+fun void print_c_instr_to_file(FILE* fptr, c_instr* ist) { ist->print_to_file(fptr); }
+
+type c_ast {
+    c_decllist decls;
+
+    fun void print_to_file(FILE* fptr) {
+        int i = 0;
+        while i < decls.len() {
+            decls.ith(i)->print_prototype_to_file(fptr);
+            i = i + 1;
+        }
+        i = 0;
+        while i < decls.len() {
+            decls.ith(i)->print_to_file(fptr);
+            i = i + 1;
+        }
+    }
+}
+
+fun c_typ parsing_typ_to_c_typ(parsing_typ t, strstrmap* env) {
+    match t : parsing_typ with
+    | Tvoid -> { return {c_typ Tvoid}; }
+    | Tchar -> { return {c_typ Tchar}; }
+    | Tbool -> { return {c_typ Tbool}; }
+    | Tint  -> { return {c_typ Tint};  }
+    | Tident (name) -> {
+        return {c_typ Tident: name}; } // TODO: take env into account
+    | Tptr (t) -> {
+        c_typ* t2 = malloc(sizeof(c_typ)) as c_typ*;
+        *t2 = parsing_typ_to_c_typ(*t, env);
+        if 1 { c_typ* t = t2; return {c_typ Tptr: t}; } }
+    | Tfunptr (ret_t, args_t) -> {
+        c_typ* fret_t = malloc(sizeof(c_typ)) as c_typ*;
+        *fret_t = parsing_typ_to_c_typ(*ret_t, env);
+        c_typlist fargs_t;
+        fargs_t.init();
+        int i = 0;
+        while i < args_t.len() {
+            c_typ* tmp = malloc(sizeof(c_typ)) as c_typ*;
+            *tmp = parsing_typ_to_c_typ(*args_t.ith(i), env);
+            fargs_t.append(tmp);
+            i = i + 1;
+        }
+        if 1 { // for a fresh env
+            c_typ* ret_t = fret_t;
+            c_typlist args_t = fargs_t;
+            return {c_typ Tfunptr: ret_t, args_t}; } }
+    | Typeof (e) -> { printf("typeof unsupported\n"); exit(EXIT_FAILURE); }
+    | Tconst (t) -> { return parsing_typ_to_c_typ(*t, env); } // const qualifier is removed
+}
+
+fun void parsing_instr_to_c_instr(parsing_instr ist, c_instrlist* outs, strstrmap* env) {
+    match ist : parsing_instr with
+    | Decl (d) -> {
+        match d : parsing_decl with
+        | Var (t, name, vlue) -> {
+            c_typ t2 = parsing_typ_to_c_typ(t, env);
+            c_expr* e2 = nullptr;
+            if vlue {
+                e2 = malloc(sizeof(c_expr)) as c_expr*;
+                *e2 = parsing_expr_to_c_expr(*vlue, outs, env); }
+            if 1 {
+                c_decl d;
+                c_typ t = t2;
+                c_expr* vlue = e2;
+                d = {c_decl Var: t, name, vlue};
+                c_instr* ist = malloc(sizeof(c_instr)) as c_instr*;
+                *ist = {c_instr Decl: d};
+                outs->append(ist); }
+        } }
+    | Set (l, r) -> {
+        c_expr l2 = parsing_expr_to_c_expr(l, outs, env);
+        c_expr r2 = parsing_expr_to_c_expr(r, outs, env);
+        c_instr* ist = malloc(sizeof(c_instr)) as c_instr*;
+        outs->append(ist);
+        if 1 {
+            c_expr l = l2;
+            c_expr r = r2;
+            *ist = { c_instr Set: l, r }; } }
+    | Return (e) -> {
+        c_expr* e2 = nullptr;
+        if e {
+            e2 = malloc(sizeof(c_expr)) as c_expr*;
+            *e2 = parsing_expr_to_c_expr(*e, outs, env); }
+        c_instr* ist = malloc(sizeof(c_instr)) as c_instr*;
+        outs->append(ist);
+        if 1 {
+            c_expr* e = e2;
+            *ist = { c_instr Return: e }; } }
+    | If (b, truebrc, falsebrc) -> {
+        c_instrlist ctruebrc;
+        ctruebrc.init();
+        int i = 0;
+        while i < truebrc.len() {
+            parsing_instr_to_c_instr(*truebrc.ith(i), &ctruebrc, env);
+            i = i + 1; }
+        c_instrlist cfalsebrc;
+        cfalsebrc.init();
+        i = 0;
+        while i < falsebrc.len() {
+            parsing_instr_to_c_instr(*falsebrc.ith(i), &cfalsebrc, env);
+            i = i + 1; }
+        c_expr cb = parsing_expr_to_c_expr(b, outs, env);
+        if 1 {
+            c_expr b = cb;
+            c_instrlist truebrc = ctruebrc;
+            c_instrlist falsebrc = cfalsebrc;
+            c_instr* ist = malloc(sizeof(c_instr)) as c_instr*;
+            *ist = {c_instr If: b, truebrc, falsebrc};
+            outs->append(ist); } }
+    | While (b, loop) -> {
+        c_instrlist cloop;
+        cloop.init();
+        int i = 0;
+        while i < loop.len() {
+            parsing_instr_to_c_instr(*loop.ith(i), &cloop, env);
+            i = i + 1; }
+        c_expr cb = parsing_expr_to_c_expr(b, outs, env);
+        if 1 {
+            c_expr b = cb;
+            c_instrlist loop = cloop;
+            c_instr* ist = malloc(sizeof(c_instr)) as c_instr*;
+            *ist = {c_instr While: b, loop};
+            outs->append(ist); } }
+    | Match (t, e, branches) -> {
+        c_expr ce = parsing_expr_to_c_expr(e, outs, env);
+        switch_branch_list cbranches;
+        cbranches.init();
+        printf("TODO: implement match translation\n");
+        if 1 {
+            c_expr e = ce;
+            switch_branch_list branches = cbranches;
+            c_instr* ist = malloc(sizeof(c_instr)) as c_instr*;
+            *ist = {c_instr Switch: e, branches};
+            outs->append(ist); } }
+    | Fcall (call) -> {
+        c_expr ccall = parsing_expr_to_c_expr(call, outs, env);
+        if 1 {
+            c_expr call = ccall;
+            c_instr* ist = malloc(sizeof(c_instr)) as c_instr*;
+            *ist = { c_instr Fcall: call};
+            outs->append(ist); }
+    }
+}
+
+fun c_expr parsing_expr_to_c_expr(parsing_expr e, c_instrlist* outs, strstrmap* env) {
+    match e : parsing_expr with
+    | Vint (i) -> { return {c_expr Vint: i}; }
+    | Vstr (str) -> { return {c_expr Vstr: str}; }
+    | Ident (str) -> { return {c_expr Ident: str}; } // TODO: take env into account
+    | Binop (e1, op, e2) -> {
+        c_expr* v1 = malloc(sizeof(c_expr)) as c_expr*;
+        c_expr* v2 = malloc(sizeof(c_expr)) as c_expr*;
+        *v1 = parsing_expr_to_c_expr(*e1, outs, env);
+        *v2 = parsing_expr_to_c_expr(*e2, outs, env);
+        if 1 {
+            c_expr* e1 = v1;
+            c_expr* e2 = v2;
+            return {c_expr Binop: e1, op, e2}; } }
+    
+    | Unop (op, e) -> {
+        c_expr* v = malloc(sizeof(c_expr)) as c_expr*;
+        *v = parsing_expr_to_c_expr(*e, outs, env);
+        if 1 {
+            c_expr* e = v;
+            return {c_expr Unop: op, e}; } }
+    | Field (e, field) -> {
+        c_expr* v = malloc(sizeof(c_expr)) as c_expr*;
+        *v = parsing_expr_to_c_expr(*e, outs, env);
+        if 1 {
+            c_expr* e = v;
+            return {c_expr Field: e, field}; } }
+    | Arrow (e, field) -> {
+        c_expr* v = malloc(sizeof(c_expr)) as c_expr*;
+        *v = parsing_expr_to_c_expr(*e, outs, env);
+        if 1 {
+            c_expr* e = v;
+            unop op = {unop Deref};
+            v = malloc(sizeof(c_expr)) as c_expr*;
+            *v = {c_expr Unop: op, e};
+        }
+        if 1 {
+            c_expr* e = v;
+            return {c_expr Field: e, field}; } }
+    | Array (arr, ind) -> {
+        c_expr* e1 = malloc(sizeof(c_expr)) as c_expr*;
+        c_expr* e2 = malloc(sizeof(c_expr)) as c_expr*;
+        *e1 = parsing_expr_to_c_expr(*arr, outs, env);
+        *e2 = parsing_expr_to_c_expr(*ind, outs, env);
+        c_expr* e = malloc(sizeof(c_expr)) as c_expr*;
+        if 1 {
+            binop op = {binop Add};
+            *e = {c_expr Binop: e1, op, e2}; }
+        unop op = {unop Deref};
+        return {c_expr Unop: op, e}; }
+    | Fcall (func, args) -> {
+        c_expr* cfunc = malloc(sizeof(c_expr)) as c_expr*;
+        *cfunc = parsing_expr_to_c_expr(*func, outs, env);
+        c_exprlist cargs;
+        cargs.init();
+        int i = 0;
+        while i < args.len() {
+            c_expr* tmp = malloc(sizeof(c_expr)) as c_expr*;
+            *tmp = parsing_expr_to_c_expr(*args.ith(i), outs, env);
+            cargs.append(tmp);
+            i = i + 1;
+        }
+        if 1 { // for a fresh env
+            c_expr* func = cfunc;
+            c_exprlist args = cargs;
+            return {c_expr Fcall: func, args}; } }
+    | Typecast (e, t) -> {
+        c_expr* ce = malloc(sizeof(c_expr)) as c_expr*;
+        c_typ ct = parsing_typ_to_c_typ(t, env);
+        *ce = parsing_expr_to_c_expr(*e, outs, env);
+        if 1 {
+            c_expr* e = ce;
+            c_typ t = ct;
+            return {c_expr Typecast: e, t}; } }
+    | IndConstr (t, constr, args) -> {
+        if !outs {
+            printf("inductive constructor used in toplevel expression\n");
+            exit(EXIT_FAILURE); }
+        char* str = new_unique_name();
+        c_typ ct = parsing_typ_to_c_typ(t, env);
+        printf("TODO: implement inductive constructor\n");
+        c_decl d;
+        if 1 {
+            c_typ t = ct;
+            char* name = str;
+            c_expr* vlue = nullptr;
+            d = {c_decl Var: t, name, vlue}; }
+        c_instr* ist = malloc(sizeof(c_instr)) as c_instr*;
+        *ist = {c_instr Decl: d};
+        outs->append(ist);
+
+        // ist = malloc(sizeof(c_instr)) as c_instr*;
+        // c_expr* ce = malloc(sizeof(c_expr)) as c_expr*;
+        // c_typ ct = parsing_typ_to_c_typ(t, env);
+        // *ce = parsing_expr_to_c_expr(*e, outs, env);
+
+        return {c_expr Ident: str};
+    }
+    
+}
+
+fun void parsing_decl_to_c_decl(parsing_decl t, c_decllist* outdecls, strstrmap* env) {
+    match t : parsing_decl with
+    | Var (t, name, vlue) -> {
+        c_typ ct = parsing_typ_to_c_typ(t, env);
+        c_expr* cvlue = nullptr;
+        if vlue {
+            cvlue = malloc(sizeof(c_expr)) as c_expr*;
+            *cvlue = parsing_expr_to_c_expr(*vlue, nullptr, env); }
+        if 1 {
+            c_typ t = ct;
+            c_expr* vlue = cvlue;
+            c_decl* tmp = malloc(sizeof(c_decl)) as c_decl*;
+            *tmp = {c_decl Var: t, name, vlue};
+            outdecls->append(tmp);
+        } }
+    | Func (name, ret_t, args_decls, instrs) -> {
+        c_typ fret_t = parsing_typ_to_c_typ(ret_t, env);
+        c_instrlist ist;
+        ist.init();
+        int i = 0;
+        while i < instrs.len() {
+            parsing_instr_to_c_instr(*instrs.ith(i), &ist, env);
+            i = i + 1;
+        }
+        c_decllist fargs_decls;
+        fargs_decls.init();
+        i = 0;
+        while i < args_decls.len() {
+            parsing_decl_to_c_decl(*args_decls.ith(i), &fargs_decls, env);
+            i = i + 1;
+        }
+        if 1 { // for a fresh env
+            c_typ ret_t = fret_t;
+            c_decllist args_decls = fargs_decls;
+            c_instrlist instrs = ist;
+            c_decl* tmp = malloc(sizeof(c_decl)) as c_decl*;
+            *tmp = {c_decl Func: name, ret_t, args_decls, instrs};
+            outdecls->append(tmp); } }
+    | Include_C (file) -> {
+        c_decl* tmp = malloc(sizeof(c_decl)) as c_decl*;
+        *tmp = {c_decl Include_C: file};
+        outdecls->append(tmp); }
+    | Type (name, constrs, other_decls) -> {
+        c_decllist struct_inner_decls;
+        struct_inner_decls.init();
+        if constrs.len() != 1 || !strcmp(constrs.ith(0)->name, "_") {
+            string_list values;
+            values.init();
+            int i = 0;
+            while i < constrs.len() {
+                char* tmp = malloc(strlen(constrs.ith(0)->name) + strlen(name) + 2) as char*;
+                sprintf(tmp, "%s_%s", name, constrs.ith(0)->name);
+                values.append(tmp);
+                i = i + 1; }
+            char* kind_enum_name = malloc(strlen(name) + 6) as char*;
+            sprintf(kind_enum_name, "%s_kind", name);
+            if 1 {
+                char* name = kind_enum_name;
+                c_decl* tmp = malloc(sizeof(c_decl)) as c_decl*;
+                *tmp = {c_decl Enum: name, values};
+                outdecls->append(tmp); }
+            c_typ t;
+            if 1 {
+                char* name = malloc(strlen(kind_enum_name) + 6) as char*;
+                sprintf(name, "enum %s", kind_enum_name);
+                t = {c_typ Tident: name}; }
+            if 1 {
+                char* name = "kind";
+                c_expr* vlue = nullptr;
+                c_decl* tmp = malloc(sizeof(c_decl)) as c_decl*;
+                *tmp = {c_decl Var: t, name, vlue};
+                struct_inner_decls.append(tmp); }
+        }
+        int i = 0;
+        while i < other_decls.len() {
+            match *other_decls.ith(i) : parsing_decl with
+            | Static (d) -> {
+                parsing_decl_to_c_decl(*d, outdecls, env); }
+            | _ -> { parsing_decl_to_c_decl(*other_decls.ith(i), &struct_inner_decls, env); }
+            i = i + 1;
+        }
+        if 1 {
+            c_decllist inner_decls = struct_inner_decls;
+            c_decl* struct_decl = malloc(sizeof(c_decl)) as c_decl*;
+            *struct_decl = {c_decl Struct: name, inner_decls};
+            outdecls->append(struct_decl); }
+        printf("TODO: finish to implement\n"); }
+    | Templated -> {}
+    | Specialize -> { printf("TODO: implement specialize\n"); }
+    // | Static (d) -> {
+    //     c_decllist tmpprot; tmpprot.init();
+    //     c_decllist tmpdefs; tmpdefs.init();
+    //     parsing_decl_to_c_decl(*d, &tmpprot, &tmpdefs, env);
+    //     while tmpprot.len() {
+    //         c_decl* d = tmpprot.pop();
+    //         c_decl* tmp = malloc(sizeof(c_decl)) as c_decl*;
+    //         *tmp = {c_decl Static: d};
+    //         prototypes->append(tmp); }
+    //     while tmpdefs.len() {
+    //         c_decl* d = tmpdefs.pop();
+    //         c_decl* tmp = malloc(sizeof(c_decl)) as c_decl*;
+    //         *tmp = {c_decl Static: d};
+    //         outdecls->append(tmp); } }
+}
+
+fun c_ast parsing_ast_to_c_ast(parsing_ast t) {
+    c_decllist outdecls;
+    strstrmap env;
+    outdecls.init();
+    env.init();
+
+    int i = 0;
+    while i < t.decls.len() {
+        parsing_decl_to_c_decl(*t.decls.ith(i), &outdecls, &env);
+        i = i + 1;
+    }
+
+    c_ast ret;
+    ret.decls = outdecls;
+    return ret;
+}
