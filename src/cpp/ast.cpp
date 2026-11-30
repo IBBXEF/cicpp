@@ -102,6 +102,17 @@ struct typ
             print_n_spaces(ident * ident_lvl, fptr);
             fprintf(fptr, "const ");
             dat.const_dat->print_to_file(fptr, 0);
+        } else if (kind == Tfunptr) { // our variable is a function pointer
+            dat.tfunptr_dat.ret_t->print_to_file(fptr, ident);
+            fprintf(fptr, " (*)(");
+            for (int i = 0; i < dat.tfunptr_dat.args_t.len(); i++) {
+                if (i) {
+                    fprintf(fptr, ", ");
+                }
+                typ* t = (typ*)dat.tfunptr_dat.args_t.ith(i);
+                t->print_to_file(fptr, 0);
+            }
+            fprintf(fptr, ")");
         }
     }
 

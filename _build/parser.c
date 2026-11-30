@@ -2618,12 +2618,12 @@ struct gram_rule_t {
       return prev_out;
     }
     void* other_tail_dat = (tail_dat)->remove(((tail_dat)->len()) - (1));
-    void* (*old_res_func)(clist_voidptr) = (decltype(old_res_func))(tail_dat)->remove(((tail_dat)->len()) - (1));
+    void* (*old_res_func)(clist_voidptr) = (void* (*)(clist_voidptr))(tail_dat)->remove(((tail_dat)->len()) - (1));
     void* old_bonus_dat = (tail_dat)->remove(((tail_dat)->len()) - (1));
     (tail_dat)->append(old_bonus_dat);
     (tail_dat)->push(prev_out);
     void* combined_out = old_res_func(*(tail_dat));
-    void* ret = _gram_rule_ret_lrec_elim_nlrec_closure(combined_out, (decltype(tail_dat))other_tail_dat);
+    void* ret = _gram_rule_ret_lrec_elim_nlrec_closure(combined_out, (clist_voidptr*)other_tail_dat);
     free(tail_dat);
     return ret;
   }
@@ -2638,7 +2638,7 @@ struct gram_rule_t {
     }
     void** tmp = (void**)(lcopy).remove(((lcopy).len()) - (1));
     clist_voidptr* tail_dat = (clist_voidptr*)(lcopy).remove(((lcopy).len()) - (1));
-    void* (*old_res_func)(clist_voidptr) = (decltype(old_res_func))tmp[0];
+    void* (*old_res_func)(clist_voidptr) = (void* (*)(clist_voidptr))tmp[0];
     void* old_bonus_dat = tmp[1];
     (lcopy).append(old_bonus_dat);
     void* normal_output = old_res_func(lcopy);
@@ -2649,9 +2649,9 @@ struct gram_rule_t {
   static
   void* _gram_rule_ret_lrec_any_uninline(clist_voidptr l){
     void** tmp = (void**)(l).remove(((l).len()) - (1));
-    void* (*old_res_func1)(clist_voidptr) = (decltype(old_res_func1))tmp[0];
+    void* (*old_res_func1)(clist_voidptr) = (void* (*)(clist_voidptr))tmp[0];
     void* old_bonus_dat1 = tmp[1];
-    void* (*old_res_func2)(clist_voidptr) = (decltype(old_res_func2))tmp[2];
+    void* (*old_res_func2)(clist_voidptr) = (void* (*)(clist_voidptr))tmp[2];
     void* old_bonus_dat2 = tmp[3];
     int* old1_len = (int*)tmp[4];
     clist_voidptr lcopy1;
@@ -2694,7 +2694,7 @@ struct gram_rule_t {
     }
     free(acc);
     void** tmp = (void**)(l).remove(((l).len()) - (1));
-    void* (*old_res_func)(clist_voidptr) = (decltype(old_res_func))tmp[0];
+    void* (*old_res_func)(clist_voidptr) = (void* (*)(clist_voidptr))tmp[0];
     void* old_bonus_dat = tmp[1];
     (l).append(old_bonus_dat);
     void* ret = old_res_func(l);

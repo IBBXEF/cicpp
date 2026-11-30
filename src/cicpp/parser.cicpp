@@ -619,14 +619,14 @@ type gram_rule_t {
             return prev_out;
         }
         void* other_tail_dat = tail_dat->remove(tail_dat->len() - 1);
-        clist_voidptr => void* old_res_func = tail_dat->remove(tail_dat->len() - 1) as typeof(old_res_func);
+        clist_voidptr => void* old_res_func = tail_dat->remove(tail_dat->len() - 1) as clist_voidptr => void*;
         void* old_bonus_dat = tail_dat->remove(tail_dat->len() - 1);
 
         tail_dat->append(old_bonus_dat);
         tail_dat->push(prev_out);
         void* combined_out = old_res_func(*tail_dat);
 
-        void* ret = _gram_rule_ret_lrec_elim_nlrec_closure(combined_out, other_tail_dat as typeof(tail_dat));
+        void* ret = _gram_rule_ret_lrec_elim_nlrec_closure(combined_out, other_tail_dat as clist_voidptr*);
 
         free(tail_dat); // this is probably a memory leak
         return ret;
@@ -641,7 +641,7 @@ type gram_rule_t {
         }
         void** tmp = lcopy.remove(lcopy.len() - 1) as void**;
         clist_voidptr* tail_dat = lcopy.remove(lcopy.len() - 1) as clist_voidptr*;
-        clist_voidptr => void* old_res_func = tmp[0] as typeof(old_res_func);
+        clist_voidptr => void* old_res_func = tmp[0] as clist_voidptr => void*;
         void* old_bonus_dat = tmp[1];
         lcopy.append(old_bonus_dat);
         void* normal_output = old_res_func(lcopy);
@@ -652,9 +652,9 @@ type gram_rule_t {
     }
     static fun void* _gram_rule_ret_lrec_any_uninline(clist_voidptr l) {
         void** tmp = l.remove(l.len() - 1) as void**;
-        clist_voidptr => void* old_res_func1 = tmp[0] as typeof(old_res_func1);
+        clist_voidptr => void* old_res_func1 = tmp[0] as clist_voidptr => void*;
         void* old_bonus_dat1 = tmp[1];
-        clist_voidptr => void* old_res_func2 = tmp[2] as typeof(old_res_func2);
+        clist_voidptr => void* old_res_func2 = tmp[2] as clist_voidptr => void*;
         void* old_bonus_dat2 = tmp[3];
         int* old1_len = tmp[4] as int*;
 
@@ -699,7 +699,7 @@ type gram_rule_t {
         free(acc);
         void** tmp = l.remove(l.len() - 1) as void**;
 
-        clist_voidptr => void* old_res_func = tmp[0] as typeof(old_res_func);
+        clist_voidptr => void* old_res_func = tmp[0] as clist_voidptr => void*;
         void* old_bonus_dat = tmp[1];
         l.append(old_bonus_dat);
 
